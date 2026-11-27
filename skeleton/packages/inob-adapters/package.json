@@ -1,0 +1,27 @@
+{
+  "name": "@inob/adapters",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Pluggable inob adapters: render (VRM, GLB, sprite, procedural), LLM clients, TTS, STT, vision, deciders.",
+  "license": "MIT",
+  "exports": {
+    "./render": { "types": "./dist/render/index.d.ts", "default": "./dist/render/index.js" },
+    "./llm": { "types": "./dist/llm/index.d.ts", "default": "./dist/llm/index.js" },
+    "./tts": { "types": "./dist/tts/index.d.ts", "default": "./dist/tts/index.js" },
+    "./stt": { "types": "./dist/stt/index.d.ts", "default": "./dist/stt/index.js" },
+    "./vision": { "types": "./dist/vision/index.d.ts", "default": "./dist/vision/index.js" },
+    "./decider": { "types": "./dist/decider/index.d.ts", "default": "./dist/decider/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": { "build": "tsc -b", "test": "vitest run" },
+  "dependencies": {
+    "@inob/core": "0.1.0",
+    "@pixiv/three-vrm": "^3.6.0",
+    "@pixiv/three-vrm-animation": "^3.6.0",
+    "pixi.js": "^8.23.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0"
+  }
+}

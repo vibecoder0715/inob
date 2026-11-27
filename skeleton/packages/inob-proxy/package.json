@@ -1,0 +1,20 @@
+{
+  "name": "@inob/proxy",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "inob LLM/TTS proxy: keys stay server-side. Shared handler, local Node dev server, and a browser client.",
+  "license": "MIT",
+  "exports": {
+    ".": { "types": "./dist/handler.d.ts", "default": "./dist/handler.js" },
+    "./dev-server": { "types": "./dist/dev-server.d.ts", "default": "./dist/dev-server.js" },
+    "./client": { "types": "./dist/client.d.ts", "default": "./dist/client.js" }
+  },
+  "bin": { "inob-dev-proxy": "dist/dev-server.js" },
+  "files": ["dist"],
+  "scripts": { "build": "tsc -b", "test": "vitest run" },
+  "dependencies": {
+    "@inob/adapters": "0.1.0",
+    "@inob/core": "0.1.0",
+    "zod": "^3.25.0"
+  }
+}

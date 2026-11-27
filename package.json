@@ -1,0 +1,34 @@
+{
+  "name": "inob",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "inob (Intelligent Objects): turn 3D/2D assets plus one object.yaml into AI characters that don't break.",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "workspaces": [
+    "skeleton/packages/*",
+    "skeleton/tools/*",
+    "project-*"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "test:core": "vitest run --project inob-core",
+    "scan": "node skeleton/tools/inob-scan/dist/bin-scan.js .",
+    "validate:assets": "node skeleton/tools/inob-scan/dist/bin-validate.js .",
+    "new:object": "node scripts/new-object.mjs",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "dev:proxy": "node skeleton/packages/inob-proxy/dist/dev-server.js",
+    "dev:playground": "vite skeleton/examples/playground"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.0",
+    "fast-check": "^3.23.2",
+    "happy-dom": "^21.0.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.0.0",
+    "vitest": "^3.2.0"
+  }
+}

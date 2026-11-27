@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*.local
+*.tsbuildinfo
+.vite/
+.cache/
+.transformers-cache/
+coverage/
+.aws-sam/
+project-*/dist/

@@ -1,0 +1,18 @@
+{
+  "name": "@inob/scan",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "inob asset scanner (GLB, VRM, Aseprite/TexturePacker sprites) -> manifest.json, plus the validate:assets checker.",
+  "license": "MIT",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./browser": { "types": "./dist/browser.d.ts", "default": "./dist/browser.js" }
+  },
+  "bin": { "inob-scan": "dist/bin-scan.js", "inob-validate": "dist/bin-validate.js" },
+  "files": ["dist"],
+  "scripts": { "build": "tsc -b", "test": "vitest run" },
+  "dependencies": {
+    "@gltf-transform/core": "^4.5.0",
+    "@inob/core": "0.1.0"
+  }
+}
