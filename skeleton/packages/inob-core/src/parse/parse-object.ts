@@ -74,6 +74,20 @@ function parseInner(text: string): Result<ObjectConfig> {
   return ok(parsed.data);
 }
 
+/**
+ * Line/column of a field path ("on.slash.0.play.action" or ["on","slash",0]) in object.yaml text.
+ * Falls back to the deepest existing parent. Used by the Asset_Validator to place findings.
+ */
+export function locateYamlPath(text: string, path: string | (string | number)[]): { line: number; column: number } | undefined {
+  try {
+    const doc = parseDocument(text, { schema: "core", customTags: [] });
+    const segs = typeof path === "string" ? (path ? path.split(".") : []) : path;
+    return locatePath(doc, segs, text);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Map a schema path back to a line/column using the YAML document nodes. */
 function locatePath(doc: Document, path: (string | number)[], text: string): { line: number; column: number } | undefined {
   let node: unknown = doc.contents;

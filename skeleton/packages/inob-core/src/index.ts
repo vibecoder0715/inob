@@ -7,7 +7,7 @@ export { isPersonaPath } from "./schema/persona.js";
 export { objectJsonSchema } from "./schema/json-schema.js";
 export * from "./manifest/manifest-types.js";
 export { parseManifest, ManifestSchema } from "./manifest/manifest-schema.js";
-export { parseObjectYaml, utf8ByteLength, lineCol, MAX_OBJECT_YAML_BYTES } from "./parse/parse-object.js";
+export { parseObjectYaml, locateYamlPath, utf8ByteLength, lineCol, MAX_OBJECT_YAML_BYTES } from "./parse/parse-object.js";
 export { serializeObjectConfig } from "./parse/serialize-object.js";
 export * from "./guard/ast.js";
 export { tokenize, MAX_GUARD_LENGTH, type Tok } from "./guard/tokenizer.js";
