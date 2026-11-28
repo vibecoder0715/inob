@@ -1,0 +1,12 @@
+[
+  {
+    "folder": "object-template",
+    "id": "template-object",
+    "model_type": "glb",
+    "name": "Template Blob",
+    "tags": [
+      "template",
+      "blob"
+    ]
+  }
+]

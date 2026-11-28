@@ -14,4 +14,5 @@ export { runSlowLane, QUOTA_BACKOFF_MS } from "./slow-lane.js";
 export { startLipSync, type FrameScheduler } from "./lip-sync.js";
 export { findObjectsByTag, type IndexEntry } from "./object-loader.js";
 export { htmlAudioSink, type AudioSink, type LlmTransport, type TtsFactory, type TtsContext, type RuntimeTransports } from "./transports.js";
+export { connectMic, gestureToEvents, type MicOptions, type GestureRouting } from "./inputs.js";
 export type { ObjectInstance } from "./object-instance.js";

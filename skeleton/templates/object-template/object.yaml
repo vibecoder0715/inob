@@ -1,0 +1,124 @@
+# object.yaml: one file describes one object (identity, persona, brain, voice, replies, rules).
+# Copy this folder with `npm run new:object -- <folder> <id>`, then edit. Run `npm run scan` after
+# changing the model, and `npm run validate:assets` to check every reference.
+
+# Display name (max 80 chars).
+name: Template Blob
+# Stable id. Defaults to the folder name.
+id: template-object
+# One model per folder: .glb, .vrm, or a sprite .json (Aseprite / TexturePacker).
+model: model.glb
+# Personality for the LLM. Inline text, or a relative path like persona.md.
+persona: |
+  A small, friendly green blob who lives in a template folder.
+  Speaks in short, cheerful lines. Loves being clicked.
+# Apps load objects by tag.
+tags: [template, blob]
+# Default idle action (falls back to Idle, then idle-bob).
+idle_action: Idle
+# Logical action name -> manifest action name (for assets with odd clip names).
+alias: { Wave: Taunt }
+# true adds lunge/shake/hop/spin/squash/idle-bob even when the model has clips.
+procedural: true
+
+# Brain: fallback chain, tried in order. `key` is the NAME of an env var, never the value.
+brain:
+  - { provider: gemini, model: gemini-2.5-flash-lite, key: GEMINI_KEY_1 }
+  - { provider: ollama, model: llama3.2 }
+# AI block: the closed menu the LLM may use (must exist in manifest.json).
+ai:
+  mode: fallback          # off | fallback | always
+  timeout_ms: 2500
+  min_confidence: 0.7
+  actions: [Idle, Wave, hop, spin]
+  expressions: [happy, angry]
+  parts: [Horn]
+  events: [cheer_up]
+  max_tokens: 150
+  history: 6
+
+# Voice: omit for the Web Speech default, `none` for text only.
+voice:
+  provider: webspeech
+  fallback: { preset: girl, pitch: 1.3, rate: 1.05, lang: en-US }
+
+# Decider for text/voice input: local | jev | keyword.
+decider: keyword
+# Named questions answered for every text/voice event (read in guards as decide.<name>).
+decide:
+  intent: { choice: [greet, bye, other], examples: { greet: [hello, hi, hey], bye: [goodbye, bye, see you] } }
+  rude: { yesno: "The user is insulting the blob", examples: { yes: [stupid, ugly, dumb] } }
+
+# Tier 1: hardcoded replies, used when the decider is confident.
+replies:
+  - when: { intent: greet }
+    say: ["Hello there!", "Hi hi!", "Oh! A visitor!"]
+    action: Wave
+    face: happy
+  - when: { intent: bye }
+    say: ["Bye bye!", "Come back soon!"]
+    action: Wave
+  - when: { default: true }
+    say: ["I am just a template, but I am trying my best."]
+
+# Sound name -> file in this folder.
+sounds:
+  ping: sounds/hit.wav
+
+# Tier 2: instant bark lines, picked without repeating the last one.
+barks:
+  idle: ["...", "Hmm hm hm.", "Boing."]
+  ouch: ["Hey!", "Ow!", "That tickles!"]
+  happy: ["Yay!", "Wheee!"]
+
+# State: number (clamped), enum, set, boolean. Only the rules change it.
+state:
+  clicks: { type: number, min: 0, max: 99, start: 0 }
+  mood: { type: enum, values: [calm, happy, grumpy], start: calm }
+  touched: { type: set, start: [] }
+  awake: { type: boolean, start: true }
+
+# Timers emit timer.<name> events; by_state changes the interval per state (0 = stopped).
+timers:
+  tick: { every_ms: 8000, by_state: { var: mood, every_ms: { calm: 8000, happy: 4000, grumpy: 0 } } }
+
+# Do not re-publish these handled events to other objects as others.<event>.
+fanout: { skip: [timer.*] }
+
+# Event handlers: click, part_click, text, voice, slash, timer.<name>, others.<event>, or your own.
+on:
+  spawn:
+    play: { action: Idle }
+  timer.tick:
+    play: { bark: idle }
+  click:
+    do: [ { inc: clicks }, { set: mood, to: happy } ]
+    play: { action: hop, sound: ping, bark: ouch }
+    emit: [ { name: poked, payload: { clicks: state.clicks, by: event.source } } ]
+  part_click:
+    - if: "event.part == Horn"
+      do: [ { add: touched, value: event.part } ]
+      play: { part: Horn, face: angry }
+  text:
+    - if: "decide.rude == yes"
+      claim: false
+      do: [ { set: mood, to: grumpy } ]
+      play: { face: angry }
+  cheer_up:
+    do: [ { set: mood, to: happy } ]
+    play: { bark: happy }
+  others.poked:
+    after_ms: 500
+    restart: true
+    cancel_if: "mood == grumpy"
+    play: { action: Wave }
+
+# Guards: checked top to bottom after every event, once all numbers are clamped.
+# They fire on the false -> true edge (add `repeat: true` to fire on every event while true).
+when:
+  - if: "clicks >= 5 and mood != grumpy"
+    play: { action: spin }
+    ask_ai: { prompt: "You have been clicked five times. Say something dizzy.", fallback: ["I'm so dizzy!"] }
+  - if: "mood == happy"
+    after_ms: 3000
+    do: [ { set: mood, to: calm } ]

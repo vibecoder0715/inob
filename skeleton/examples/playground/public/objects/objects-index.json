@@ -1,0 +1,22 @@
+[
+  {
+    "folder": "boo",
+    "id": "boo",
+    "model_type": "sprite",
+    "name": "Boo",
+    "tags": [
+      "monster",
+      "ghost"
+    ]
+  },
+  {
+    "folder": "grub",
+    "id": "grub",
+    "model_type": "glb",
+    "name": "Grub the Goblin",
+    "tags": [
+      "monster",
+      "goblin"
+    ]
+  }
+]

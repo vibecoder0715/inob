@@ -1,0 +1,58 @@
+name: Grub the Goblin
+id: grub
+model: model.glb
+persona: |
+  A cowardly, sarcastic goblin. Short lines. You share the stage with Boo, a ghost you find annoying.
+tags: [monster, goblin]
+procedural: true
+brain:
+  - { provider: gemini, model: gemini-2.5-flash-lite, key: GEMINI_KEY_1 }
+  - { provider: ollama, model: llama3.2 }
+ai:
+  mode: fallback
+  actions: [Idle, Taunt, Roar, hop, shake]
+  expressions: [happy, angry]
+  parts: [Horn]
+  events: [calm_down]
+voice:
+  provider: webspeech
+  fallback: { preset: old, pitch: 0.7, rate: 1.1, lang: en-US }
+decider: keyword
+decide:
+  intent: { choice: [greet, taunt, other], examples: { greet: [hello, hi, hey], taunt: [weak, loser, coward] } }
+replies:
+  - when: { intent: greet }
+    say: ["Oi! Who goes there?", "Not another hero..."]
+    action: Taunt
+  - when: { intent: taunt }
+    say: ["Says you!", "I'll remember that."]
+    action: Roar
+    face: angry
+  - when: { default: true }
+    say: ["Bah. Go bother the ghost."]
+sounds: { hit: sounds/hit.wav }
+barks:
+  hurt: ["Gah!", "You'll pay!", "Not the face!"]
+  mock: ["Ha! Serves you right, Boo!", "Better you than me!"]
+  idle: ["Grr."]
+state:
+  hp: { type: number, min: 0, max: 100, start: 100 }
+  phase: { type: enum, values: [calm, angry, dead], start: calm }
+on:
+  click:
+    do: [ { dec: hp, by: 15 } ]
+    play: { action: Hit, sound: hit, bark: hurt }
+    emit: [ { name: hit, payload: { hp: state.hp } } ]
+  others.hit:
+    play: { action: Taunt, bark: mock }
+  calm_down:
+    do: [ { set: phase, to: calm } ]
+when:
+  - if: "hp <= 0"
+    do: [ { set: phase, to: dead } ]
+    play: { action: Death }
+    ask_ai: { prompt: "You were defeated. Say your dramatic last words.", fallback: ["Tell my mum... I was brave..."] }
+  - if: "hp <= 40 and phase == calm"
+    do: [ { set: phase, to: angry } ]
+    play: { action: Roar, face: angry }
+    ask_ai: { prompt: "You are now enraged.", fallback: ["RAAAH!"] }

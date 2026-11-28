@@ -14,6 +14,7 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b",
+    "pretest": "tsc -b",
     "test": "vitest run",
     "test:core": "vitest run --project inob-core",
     "scan": "node skeleton/tools/inob-scan/dist/bin-scan.js .",

@@ -1,0 +1,88 @@
+{
+  "actions": [
+    {
+      "direction": "forward",
+      "duration_ms": 120,
+      "from": 7,
+      "name": "hit",
+      "source": "sprite-tag",
+      "to": 7
+    },
+    {
+      "duration_ms": 450,
+      "name": "hop",
+      "source": "procedural"
+    },
+    {
+      "direction": "pingpong",
+      "duration_ms": 720,
+      "from": 0,
+      "name": "idle",
+      "source": "sprite-tag",
+      "to": 3
+    },
+    {
+      "duration_ms": 2000,
+      "loop": true,
+      "name": "idle-bob",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 400,
+      "name": "lunge",
+      "source": "procedural"
+    },
+    {
+      "direction": "forward",
+      "duration_ms": 120,
+      "from": 5,
+      "name": "mouth_open",
+      "source": "sprite-tag",
+      "to": 5
+    },
+    {
+      "duration_ms": 350,
+      "name": "shake",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 600,
+      "name": "spin",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 300,
+      "name": "squash",
+      "source": "procedural"
+    },
+    {
+      "direction": "forward",
+      "duration_ms": 360,
+      "from": 4,
+      "name": "talk",
+      "source": "sprite-tag",
+      "to": 6
+    }
+  ],
+  "bones": [],
+  "expressions": [],
+  "has_voice_ref": false,
+  "manifest_version": 1,
+  "model_type": "sprite",
+  "mouth": [
+    {
+      "action": "mouth_open",
+      "meshes": [],
+      "shape": "open"
+    }
+  ],
+  "object_id": "boo",
+  "parts": [],
+  "scanner_version": "0.1.0",
+  "sounds": [],
+  "source_hashes": {
+    "sprite.json": "ee9be0bb03e2ee89e44756b8ef3fea014b6b6d1fc5027a1aedf6a3c4c78ccd97",
+    "sprite.png": "96d9178ae9501c714b99d5aef04824df80ed36e484313461db6f3d44ccb0d828"
+  },
+  "warnings": []
+}
