@@ -22,7 +22,11 @@
     "new:object": "node scripts/new-object.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "dev:proxy": "node skeleton/packages/inob-proxy/dist/dev-server.js",
-    "dev:playground": "vite skeleton/examples/playground"
+    "dev:playground": "vite skeleton/examples/playground",
+    "build:playground": "tsc -b && vite build skeleton/examples/playground",
+    "preview:playground": "vite preview skeleton/examples/playground --port 4173",
+    "smoke:browser": "node scripts/browser-smoke.mjs http://localhost:4173/",
+    "assets:samples": "node scripts/make-sample-assets.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.0",

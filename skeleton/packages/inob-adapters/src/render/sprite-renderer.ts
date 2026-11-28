@@ -30,7 +30,8 @@ export class SpriteRenderer implements RenderAdapter {
     const jsonRel = manifestModelPath(manifest);
     const json = (await (await fetch(resolve(jsonRel))).json()) as { meta?: { image?: string } };
     const dir = jsonRel.includes("/") ? jsonRel.slice(0, jsonRel.lastIndexOf("/") + 1) : "";
-    const base = (await Assets.load({ src: resolve(dir + (json.meta?.image ?? "")), loadParser: "loadTextures" })) as Texture;
+    const base = (await Assets.load({ src: resolve(dir + (json.meta?.image ?? "")), parser: "texture" })) as Texture;
+    base.source.scaleMode = "nearest";   // crisp pixel art
     this.frames = readFrames(json);
     this.textures = this.frames.map((f) => new Texture({ source: base.source, frame: new Rectangle(f.x, f.y, f.w, f.h) }));
     this.sprite = new Sprite(this.textures[0] ?? Texture.EMPTY);

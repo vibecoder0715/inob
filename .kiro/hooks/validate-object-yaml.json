@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Validate object.yaml on save",
+      "trigger": "PostFileSave",
+      "description": "Runs the asset validator (schema, manifest, cross references, key leaks) when an object.yaml is saved.",
+      "matcher": "object\\.yaml$",
+      "action": {
+        "type": "command",
+        "command": "npm run validate:assets",
+        "timeout": 120
+      }
+    }
+  ]
+}

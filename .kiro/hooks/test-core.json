@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Test core on save",
+      "trigger": "PostFileSave",
+      "description": "Runs the @inob/core unit and property tests once when a core file is saved.",
+      "matcher": "skeleton[\\\\/]packages[\\\\/]inob-core[\\\\/]",
+      "action": {
+        "type": "command",
+        "command": "npx vitest run --project inob-core",
+        "timeout": 180
+      }
+    }
+  ]
+}
