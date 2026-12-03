@@ -1,0 +1,427 @@
+{
+  "actions": [
+    {
+      "duration_ms": 1633,
+      "file": "animations/Cheer.vrma",
+      "name": "Cheer",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1633,
+      "file": "animations/Dab.vrma",
+      "name": "Dab",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 2033,
+      "file": "animations/Dance.vrma",
+      "name": "Dance",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 2967,
+      "file": "animations/Idle.vrma",
+      "name": "Idle",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1467,
+      "file": "animations/Laugh.vrma",
+      "name": "Laugh",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 2767,
+      "file": "animations/LookAround.vrma",
+      "name": "LookAround",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1100,
+      "file": "animations/Nod.vrma",
+      "name": "Nod",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1167,
+      "file": "animations/Oops.vrma",
+      "name": "Oops",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1567,
+      "file": "animations/Point.vrma",
+      "name": "Point",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1500,
+      "file": "animations/Spooked.vrma",
+      "name": "Spooked",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1967,
+      "file": "animations/Think.vrma",
+      "name": "Think",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1067,
+      "file": "animations/Walk.vrma",
+      "name": "Walk",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1900,
+      "file": "animations/Wave.vrma",
+      "name": "Wave",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 450,
+      "name": "hop",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 2000,
+      "loop": true,
+      "name": "idle-bob",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 400,
+      "name": "lunge",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 350,
+      "name": "shake",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 600,
+      "name": "spin",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 300,
+      "name": "squash",
+      "source": "procedural"
+    }
+  ],
+  "bones": [
+    "chest",
+    "head",
+    "hips",
+    "leftFoot",
+    "leftHand",
+    "leftLowerArm",
+    "leftLowerLeg",
+    "leftShoulder",
+    "leftToes",
+    "leftUpperArm",
+    "leftUpperLeg",
+    "neck",
+    "rightFoot",
+    "rightHand",
+    "rightLowerArm",
+    "rightLowerLeg",
+    "rightShoulder",
+    "rightToes",
+    "rightUpperArm",
+    "rightUpperLeg",
+    "spine"
+  ],
+  "expressions": [
+    "aa",
+    "angry",
+    "blink",
+    "blinkLeft",
+    "blinkRight",
+    "ee",
+    "happy",
+    "ih",
+    "lookDown",
+    "lookLeft",
+    "lookRight",
+    "lookUp",
+    "neutral",
+    "oh",
+    "ou",
+    "relaxed",
+    "sad",
+    "surprised"
+  ],
+  "has_voice_ref": true,
+  "manifest_version": 1,
+  "model_type": "vrm",
+  "mouth": [
+    {
+      "meshes": [],
+      "shape": "aa"
+    },
+    {
+      "meshes": [],
+      "shape": "ih"
+    },
+    {
+      "meshes": [],
+      "shape": "ou"
+    }
+  ],
+  "object_id": "dr-bonez",
+  "parts": [
+    {
+      "kind": "mesh",
+      "name": "achilles_tendon"
+    },
+    {
+      "kind": "mesh",
+      "name": "achilles_tendon__r"
+    },
+    {
+      "kind": "mesh",
+      "name": "femur"
+    },
+    {
+      "kind": "mesh",
+      "name": "femur__r"
+    },
+    {
+      "kind": "mesh",
+      "name": "foot"
+    },
+    {
+      "kind": "mesh",
+      "name": "foot__r"
+    },
+    {
+      "kind": "mesh",
+      "name": "hand"
+    },
+    {
+      "kind": "mesh",
+      "name": "hand__r"
+    },
+    {
+      "kind": "mesh",
+      "name": "humerus"
+    },
+    {
+      "kind": "mesh",
+      "name": "humerus__r"
+    },
+    {
+      "kind": "mesh",
+      "name": "knee_joint"
+    },
+    {
+      "kind": "mesh",
+      "name": "knee_joint__r"
+    },
+    {
+      "kind": "mesh",
+      "name": "knee_ligament"
+    },
+    {
+      "kind": "mesh",
+      "name": "knee_ligament__r"
+    },
+    {
+      "kind": "mesh",
+      "name": "ligaments__ankle_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "ligaments__ankle_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "ligaments__elbow_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "ligaments__elbow_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "ligaments__hip_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "ligaments__hip_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "ligaments__spine"
+    },
+    {
+      "kind": "mesh",
+      "name": "ligaments__wrist_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "ligaments__wrist_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__arm_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__arm_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__calf_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__calf_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__chest_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__chest_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__forearm_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__forearm_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__neck_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__neck_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__shoulder_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__shoulder_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__thigh_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "muscles__thigh_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "patellar_tendon"
+    },
+    {
+      "kind": "mesh",
+      "name": "patellar_tendon__r"
+    },
+    {
+      "kind": "mesh",
+      "name": "pelvis"
+    },
+    {
+      "kind": "mesh",
+      "name": "radius_ulna"
+    },
+    {
+      "kind": "mesh",
+      "name": "radius_ulna__r"
+    },
+    {
+      "kind": "mesh",
+      "name": "ribcage"
+    },
+    {
+      "kind": "mesh",
+      "name": "shoulder_girdle"
+    },
+    {
+      "kind": "mesh",
+      "name": "shoulder_girdle__r"
+    },
+    {
+      "kind": "mesh",
+      "name": "shoulder_ligament"
+    },
+    {
+      "kind": "mesh",
+      "name": "shoulder_ligament__r"
+    },
+    {
+      "kind": "mesh",
+      "name": "skull"
+    },
+    {
+      "kind": "mesh",
+      "name": "spine"
+    },
+    {
+      "kind": "mesh",
+      "name": "spine__cervical"
+    },
+    {
+      "kind": "mesh",
+      "name": "spine__discs_c"
+    },
+    {
+      "kind": "mesh",
+      "name": "spine__discs_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "spine__lumbar"
+    },
+    {
+      "kind": "mesh",
+      "name": "spine__sacrum"
+    },
+    {
+      "kind": "mesh",
+      "name": "tibia_fibula"
+    },
+    {
+      "kind": "mesh",
+      "name": "tibia_fibula__r"
+    }
+  ],
+  "scanner_version": "0.1.0",
+  "sounds": [
+    "sounds/attach.wav",
+    "sounds/bell.wav",
+    "sounds/correct.wav",
+    "sounds/detach.wav",
+    "sounds/rattle.wav",
+    "sounds/wrong.wav",
+    "sounds/xray.wav"
+  ],
+  "source_hashes": {
+    "animations/Cheer.vrma": "d4835d77b0a26ebadcda7c3fb32f23a979cf80e53df4123042b4b89861f9393f",
+    "animations/Dab.vrma": "4eccff6e26549ccfb3970b6870cb40bf18f02e1260cae8a0b03ad59e19938316",
+    "animations/Dance.vrma": "97c3f4155e5adf6b9765e035213f2988cdd5a06610281fab74df44faa3c09502",
+    "animations/Idle.vrma": "d7cf5485f4f91ba7d026ccf1f6a382606329901750bac7bf8f2c34a7ae01067e",
+    "animations/Laugh.vrma": "a0446c6ce42d88fe3175aec462732d015bc41b1ba55b3adcd2d04e33689bd87a",
+    "animations/LookAround.vrma": "28ccf375029740ac1c74c6882fb2e3bfeb88171e6d5c926586e26296a6ba9f2c",
+    "animations/Nod.vrma": "4fc2b97cf450d215a0e09f55e64a5701af4ff1f390dc21566d06121020bbac2a",
+    "animations/Oops.vrma": "c43510a9ab558434e9f8c28d11b87b97dd1115922470d2df70a0f3c602287c5b",
+    "animations/Point.vrma": "d9c79c0011989ed1b60c4d0c516616cd39b1a02ef4216e1fd834277f72b9084b",
+    "animations/Spooked.vrma": "aeab013b16d0821d266ea0ea426bf6e5ce98cbc1c1424eeb85225085084b016c",
+    "animations/Think.vrma": "f028651f0df0d2c5c1c4568dcbfaacdea92fac41012e95d1a8a625cf525f4e9c",
+    "animations/Walk.vrma": "25544398ec091cb506ff6b38d3ddc362d460d2458781de76b3b19114e0c70cc4",
+    "animations/Wave.vrma": "476e977b022901671c90d0feeb582df13289699da7b7e0c0b7bff6540a15da68",
+    "model.vrm": "80b61cbc8bfb47cf88163c03f4fcb630ca88f9dcdde07d77b570a078008c1bc5"
+  },
+  "warnings": []
+}

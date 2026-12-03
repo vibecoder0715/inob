@@ -1,0 +1,62 @@
+# Dr. Bonez: declarative traits only. Quiz, offline facts, layers, and views live in dr-bonez/src.
+name: Dr. Bonez
+id: dr-bonez
+model: model.vrm
+tags: [teacher, anatomy, skeleton]
+idle_action: Idle
+procedural: true
+persona: persona.md
+brain:
+  - provider: ollama
+    model: qwen3:8b
+    base_url: http://127.0.0.1:11434/v1
+    think: false
+    timeout_ms: 15000
+  - provider: gemini
+    model: gemini-2.5-flash-lite
+    api_key: "$GEMINI_API_KEY"
+    timeout_ms: 8000
+ai:
+  enabled: true
+  max_tokens: 120
+  history: 6
+  actions: [Idle, Point, Nod, Think, Cheer, Wave, Oops, Dab, Laugh, Dance, LookAround, Spooked]
+  expressions: [happy, surprised, angry, relaxed]
+  parts:
+    - skull
+    - spine
+    - ribcage
+    - pelvis
+    - humerus
+    - radius_ulna
+    - hand
+    - femur
+    - tibia_fibula
+    - foot
+    - knee_joint
+    - knee_ligament
+    - patellar_tendon
+    - achilles_tendon
+    - shoulder_ligament
+# GPT-SoVITS clones the voice in voice/ref.wav (built by `npm run make:voice`); start the server with
+# scripts/start-voice.ps1. When it is not running, the browser voice below speaks instead.
+voice:
+  provider: gpt-sovits
+  base_url: http://127.0.0.1:9880
+  ref_audio: voice/ref.wav
+  ref_text: voice/ref.txt
+  text_lang: en
+  prompt_lang: en
+  fallback:
+    preset: woman
+    pitch: 0.85
+    rate: 1.0
+    lang: en-US
+sounds:
+  rattle: sounds/rattle.wav
+  correct: sounds/correct.wav
+  wrong: sounds/wrong.wav
+  detach: sounds/detach.wav
+  attach: sounds/attach.wav
+  xray: sounds/xray.wav
+  bell: sounds/bell.wav
