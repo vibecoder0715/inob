@@ -5,6 +5,7 @@
 import { toDisplaySpans, type DisplaySpan } from "@inob/core";
 import type { Runtime } from "@inob/runtime";
 import type { StageRect } from "@inob/adapters/render";
+import { appendDisplaySpans } from "@inob/tools/ui";
 import type { Callout } from "./bone-catalog.ts";
 
 export interface Size { w: number; h: number }
@@ -105,15 +106,7 @@ export function placeCallouts(anchors: (StageRect | null)[], card: Size, stage: 
   });
 }
 
-export function appendSpans(el: HTMLElement, spans: DisplaySpan[]): void {
-  const doc = el.ownerDocument;
-  for (const s of spans) {
-    if (s.br) { el.appendChild(doc.createElement("br")); continue; }
-    const node = doc.createElement(s.bold ? "strong" : s.italic ? "em" : "span");
-    node.textContent = s.text;
-    el.appendChild(node);
-  }
-}
+export const appendSpans = appendDisplaySpans;
 
 export interface BubbleDeps {
   host: HTMLElement;

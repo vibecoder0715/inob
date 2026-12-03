@@ -18,6 +18,7 @@ const action: fc.Arbitrary<AnatomyAction> = fc.oneof(
   anyPart.map((part) => ({ type: "QUIZ_ANSWER_DIRECT" as const, part })),
   fc.constant({ type: "QUIZ_ANSWER_UNCLEAR" as const }),
   fc.boolean().map((correct) => ({ type: "QUIZ_AI_GRADE" as const, correct })),
+  fc.integer().map((seed) => ({ type: "QUIZ_CHANGE" as const, seed })),
   fc.constant({ type: "QUIZ_STOP" as const }),
 );
 const runAll = (actions: AnatomyAction[], each: (prev: AnatomyState, a: AnatomyAction, next: AnatomyState) => void) => {
@@ -73,6 +74,19 @@ describe("anatomy store properties", () => {
       expect(a).toHaveLength(5);
       expect(new Set(a).size).toBe(5);
       for (const id of a) expect(ids.has(id)).toBe(true);
+    }), { numRuns: 300 });
+  });
+  it("P6: changing a question never touches score, streak or index, and keeps the round's questions distinct", () => {
+    fc.assert(fc.property(fc.array(action, { maxLength: 80 }), (actions) => {
+      runAll(actions, (p, a, n) => {
+        if (a.type !== "QUIZ_CHANGE") return;
+        if (n === p) return;                                          // nothing to change right now
+        expect([n.quiz.score, n.quiz.streak, n.quiz.bestStreak, n.quiz.index]).toEqual([p.quiz.score, p.quiz.streak, p.quiz.bestStreak, p.quiz.index]);
+        expect(n.quiz.order).toHaveLength(p.quiz.order.length);
+        expect(new Set(n.quiz.order).size).toBe(n.quiz.order.length);
+        expect(n.quiz.order[p.quiz.index]).not.toBe(p.quiz.order[p.quiz.index]);
+        expect(n.quiz.order.filter((_, i) => i !== p.quiz.index)).toEqual(p.quiz.order.filter((_, i) => i !== p.quiz.index));
+      });
     }), { numRuns: 300 });
   });
 });

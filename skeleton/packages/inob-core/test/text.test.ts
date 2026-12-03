@@ -23,6 +23,17 @@ describe("sanitizer", () => {
     expect(toSpeech("fire 🔥 now 👍🏽")).toBe("fire now");
     expect(displayText(sanitize("<b>x</b>").display)).toBe("x");
   });
+  it("think blocks never reach speech or display (safety net)", () => {
+    expect(toSpeech("<think>plan the joke</think>Hello!")).toBe("Hello!");
+    expect(toSpeech("Hi. <think>unclosed reasoning")).toBe("Hi.");
+    expect(displayText(sanitize("<THINK>x</THINK>Yo").display)).toBe("Yo");
+  });
+  it("typography that TTS engines drop becomes plain punctuation", () => {
+    expect(toSpeech("I’m the 77th Director—don’t worry, I’m here.")).toBe("I'm the 77th Director, don't worry, I'm here.");
+    expect(toSpeech("“Hi” — she said… – ok")).toBe('"Hi", she said..., ok');
+    expect(toSpeech("— leading dash")).toBe("leading dash");
+    expect(toSpeech("wait —.")).toBe("wait.");
+  });
   it("bullets become sentence breaks; headings become text", () => {
     expect(toSpeech("# Title\n- one\n- two")).toBe("Title one. two.");
   });

@@ -1,13 +1,21 @@
 #!/usr/bin/env node
-// inob-scan <root> [--check]: write manifest.json for every object folder (or only check them).
+// inob-scan [objectsDir] [--check]: scan /objects and print what the server will load.
+// Optional: the server scans automatically on startup.
 import path from "node:path";
-import { scanTree } from "./scan-folder.js";
-
+import { scanObjectsDir, scanFolder, findObjectFolders } from "./scan-folder.js";
 const args = process.argv.slice(2);
-const root = args.find((a) => !a.startsWith("--")) ?? ".";
-const check = args.includes("--check");
-
-const { results, errors } = await scanTree(root, { check, log: (s) => console.log(s) });
-const bad = results.filter((r) => r.status === "missing" || r.status === "stale");
-console.log(`${results.length} object folder(s) under ${path.resolve(root)}; ${errors.length} error(s)${check ? `; ${bad.length} missing or stale` : ""}`);
-process.exit(errors.length > 0 || (check && bad.length > 0) ? 1 : 0);
+const dir = path.resolve(args.find((a) => !a.startsWith("--")) ?? "objects");
+if (args.includes("--check")) {
+  let bad = 0;
+  for (const folder of await findObjectFolders(dir)) {
+    try {
+      const r = await scanFolder(folder, { check: true });
+      if (r.status !== "ok") bad++;
+      console.log(`${r.status.padEnd(8)} ${path.relative(process.cwd(), folder)}`);
+    } catch (e) { bad++; console.log(`error    ${path.relative(process.cwd(), folder)}: ${(e as Error).message}`); }
+  }
+  process.exit(bad ? 1 : 0);
+}
+const r = await scanObjectsDir(dir, { log: (s) => console.log(s) });
+console.log(`${r.objects.length} object(s) in ${dir}; ${r.errors.length} error(s)${r.skipped.length ? `; skipped: ${r.skipped.join(", ")}` : ""}`);
+process.exit(r.errors.length ? 1 : 0);

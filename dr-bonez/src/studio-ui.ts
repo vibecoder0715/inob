@@ -38,6 +38,10 @@ export interface UiHandlers {
   onResetBody(): void;
   onQuizStart(): void;
   onQuizStop(): void;
+  /** Ask the current question again. */
+  onQuizRepeat(): void;
+  /** Reveal the answer, then ask a new question (no marks lost). */
+  onQuizChange(): void;
   onMove(move: MoveId): void;
   onSend(text: string): void;
   onMic(on: boolean): void;
@@ -99,7 +103,15 @@ export function createStudioUi(root: HTMLElement, initial: Settings, on: UiHandl
   const quizBarStatus = h(doc, "span", { class: "bz-quizbar__status", "aria-live": "polite" });
   const quizBarStop = h(doc, "button", { type: "button", class: "chip chip--danger" }, "✋ Stop Quiz");
   quizBarStop.addEventListener("click", () => on.onQuizStop());
-  quizBar.append(quizBarStatus, quizBarStop);
+  const quizBtn = (cls: string, icon: string, label: string, hint: string, fn: () => void) => {
+    const b = h(doc, "button", { type: "button", class: `chip ${cls}`, "aria-label": hint, title: hint });
+    b.append(h(doc, "span", { class: "bz-ico", "aria-hidden": "true" }, icon), h(doc, "span", { class: "bz-lbl" }, label));
+    b.addEventListener("click", fn);
+    return b;
+  };
+  const quizBarRepeat = quizBtn("chip--repeat", "🔁", "Repeat", "Repeat the question", () => on.onQuizRepeat());
+  const quizBarChange = quizBtn("chip--change", "⏭", "Change", "Change the question: I will show the answer first, and you lose no marks", () => on.onQuizChange());
+  quizBar.append(quizBarStatus, quizBarRepeat, quizBarChange, quizBarStop);
   quizBar.hidden = true;
   const busy = h(doc, "div", { class: "studio__busy", "aria-live": "polite" });
   busy.hidden = true;
@@ -188,11 +200,16 @@ export function createStudioUi(root: HTMLElement, initial: Settings, on: UiHandl
   quizStop.hidden = true;
   quizStatus.hidden = true;
   const quizRow = h(doc, "div", { class: "bz-row" });
-  quizRow.append(quizStart, quizStop);
+  const quizRepeat = h(doc, "button", { type: "button", class: "chip chip--repeat" }, "🔁 Repeat question");
+  const quizChange = h(doc, "button", { type: "button", class: "chip chip--change" }, "⏭ Change question");
+  quizRepeat.addEventListener("click", () => on.onQuizRepeat());
+  quizChange.addEventListener("click", () => on.onQuizChange());
+  quizRepeat.hidden = quizChange.hidden = true;
+  quizRow.append(quizStart, quizRepeat, quizChange, quizStop);
   panel("quiz").append(
     h(doc, "p", {}, "5 spooky questions. Answer by tapping the bone on Dr. Bonez, picking it under Parts, or saying it."),
     quizRow, quizStatus,
-    h(doc, "p", { class: "hint" }, "Had enough? Press Stop, hit Esc, or just say \"stop\"."),
+    h(doc, "p", { class: "hint" }, "Missed it? Say \"repeat the question\". Stuck? Say \"change the question\": I show the answer first, you lose no marks. Had enough? Press Stop, hit Esc, or say \"stop\"."),
   );
 
   // Views: focus views, turning, zoom, layers
@@ -331,6 +348,8 @@ export function createStudioUi(root: HTMLElement, initial: Settings, on: UiHandl
       putBack.disabled = !s.detached.length;
       quizStart.hidden = s.quiz.active;
       quizStop.hidden = !s.quiz.active;
+      quizRepeat.hidden = quizChange.hidden = !s.quiz.active;
+      for (const b of [quizBarRepeat, quizBarChange, quizRepeat, quizChange]) b.disabled = !s.quiz.awaiting;   // only while a question is open
       quizBar.hidden = !s.quiz.active;
       for (const [k, b] of Object.entries(toggles)) b.setAttribute("aria-pressed", String(settings[k as keyof Settings]));
       applyMotionClass();

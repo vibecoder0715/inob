@@ -7,6 +7,9 @@ const URL_RE = /https?:\/\/\S+/gi;
 const WWW_RE = /\bwww\.[a-z0-9-]+\.\S+/gi;
 const EMOJI_RE = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\uFE0F\u200D\u20E3]/gu;
 const MAX_PASSES = 16;
+// Safety net for reasoning blocks that reached the sanitizer (complete ones, then a dangling opener).
+const THINK_RE = /<think>[\s\S]*?<\/think>/gi;
+const THINK_OPEN_RE = /<think>[\s\S]*$/i;
 
 export function sanitize(text: string): Sanitized {
   const input = String(text ?? "");
@@ -28,6 +31,7 @@ function speechPass(input: string): string {
   let s = input;
   s = s.replace(/```[\s\S]*?```/g, " ");              // fenced code
   s = s.replace(/`[^`]*`/g, " ");                     // inline code
+  s = s.replace(THINK_RE, " ").replace(THINK_OPEN_RE, " "); // reasoning blocks
   s = s.replace(TAG_RE, " ");                         // our tags
   s = s.replace(/!?\[([^\]]*)\]\(([^)]*)\)/g, "$1");  // links: keep the label
   s = s.replace(/<[^>]*>/g, " ");                     // html tags
@@ -36,6 +40,10 @@ function speechPass(input: string): string {
   s = s.replace(/^[ \t]*#{1,6}[ \t]*/gm, "");         // headings -> text
   s = s.replace(/^[ \t]*[-*+][ \t]+(.*)$/gm, (_m, item: string) => (/[.!?]\s*$/.test(item) ? item : item + ".")); // bullets -> sentences
   s = s.replace(EMOJI_RE, " ");                       // emoji
+  // Typography TTS engines misread or drop: curly quotes, dashes used as pauses, ellipsis glyph.
+  s = s.replace(/[\u2018\u2019\u201A\u201B\u2032]/g, "'").replace(/[\u201C\u201D\u201E\u201F\u2033]/g, '"');
+  s = s.replace(/\s*[\u2014\u2013\u2015]\s*/g, ", ").replace(/\u2026/g, "...");
+  s = s.replace(/^[\s,]+/, "").replace(/,(\s*,)+/g, ",").replace(/,\s*([.!?])/g, "$1");
   s = s.replace(/[*#[\]`]/g, "");                     // stray markup chars
   s = s.replace(/\s+/g, " ").trim();                  // collapse whitespace (34.5)
   return s;
@@ -44,6 +52,7 @@ function speechPass(input: string): string {
 /** Display spans: bold, italic, and line breaks kept; tags, code fences, headings, and HTML removed. */
 export function toDisplaySpans(input: string): DisplaySpan[] {
   const cleaned = input
+    .replace(THINK_RE, "").replace(THINK_OPEN_RE, "")
     .replace(/```[\s\S]*?```/g, "")
     .replace(/`([^`]*)`/g, "$1")
     .replace(TAG_RE, "")

@@ -1,0 +1,150 @@
+{
+  "id": "aegis",
+  "name": "Aegis-X OVERDRIVE",
+  "culture": "Fictional Neon Citadel Defense Grid",
+  "era": "Cyber Future Era",
+  "maxHp": 6000,
+  "phases": [
+    {
+      "id": "phase-1",
+      "index": 1,
+      "hpRatio": 1.0,
+      "attacks": ["plasma-volley", "cyber-bullet-spray", "sweeping-laser"],
+      "attackEveryMs": 1800,
+      "weakPoint": {
+        "id": "reactor-glyph-1",
+        "label": "Exposed Reactor Glyph",
+        "breakDamage": 600,
+        "exposedMs": 4000,
+        "x": 0.5,
+        "y": 0.36,
+        "radius": 0.088
+      },
+      "loreLine": "Phase I: Tactical Overdrive active — plasma & cyber-bullet grid online!",
+      "enraged": true
+    },
+    {
+      "id": "phase-2",
+      "index": 2,
+      "hpRatio": 0.65,
+      "attacks": ["cyber-bullet-spray", "dual-laser-grid", "overhead-laser", "overdrive-charge"],
+      "attackEveryMs": 1550,
+      "weakPoint": {
+        "id": "reactor-glyph-2",
+        "label": "Overloaded Chest Core",
+        "breakDamage": 650,
+        "exposedMs": 4000,
+        "x": 0.5,
+        "y": 0.36,
+        "radius": 0.088
+      },
+      "loreLine": "Phase II: Dual Laser Grid & Overdrive Charge engaged!",
+      "enraged": true
+    },
+    {
+      "id": "phase-3",
+      "index": 3,
+      "hpRatio": 0.30,
+      "attacks": ["cyber-bullet-spray", "dual-laser-grid", "overhead-laser", "overdrive-charge", "plasma-volley"],
+      "attackEveryMs": 1350,
+      "weakPoint": {
+        "id": "reactor-glyph-3",
+        "label": "Critical Singularity Seal",
+        "breakDamage": 750,
+        "exposedMs": 4000,
+        "x": 0.5,
+        "y": 0.35,
+        "radius": 0.095
+      },
+      "loreLine": "Phase III — MAXIMUM OVERDRIVE: City defenses at 100% power!",
+      "enraged": true
+    }
+  ],
+  "attacks": [
+    {
+      "id": "plasma-volley",
+      "name": "Plasma Volley",
+      "pattern": "destructible_orb",
+      "damage": 1,
+      "telegraphMs": 1350,
+      "activeMs": 300,
+      "recoveryMs": 700,
+      "count": 3,
+      "radius": 0.044,
+      "counterDamage": 180,
+      "action": "Volley",
+      "sound": "plasma",
+      "warn": "SLASH the Plasma Volley!"
+    },
+    {
+      "id": "cyber-bullet-spray",
+      "name": "Cyber Bullet Spray",
+      "pattern": "bullet_spray",
+      "damage": 1,
+      "telegraphMs": 1350,
+      "activeMs": 320,
+      "recoveryMs": 700,
+      "count": 6,
+      "radius": 0.034,
+      "counterDamage": 100,
+      "action": "Volley",
+      "sound": "plasma",
+      "warn": "DEFLECT the Bullet Spray!"
+    },
+    {
+      "id": "overdrive-charge",
+      "name": "Overdrive Charge",
+      "pattern": "dodge_lane",
+      "damage": 4,
+      "telegraphMs": 1150,
+      "activeMs": 280,
+      "recoveryMs": 750,
+      "bumper": true,
+      "action": "Attack",
+      "sound": "alarm",
+      "warn": "DODGE! Aegis-X rockets forward!"
+    },
+    {
+      "id": "dual-laser-grid",
+      "name": "Dual Laser Grid",
+      "pattern": "lava_spread",
+      "damage": 5,
+      "telegraphMs": 1250,
+      "activeMs": 340,
+      "recoveryMs": 750,
+      "lanesCount": 2,
+      "action": "Laser",
+      "sound": "laser",
+      "warn": "DUAL LASER! Stand in the cyan SAFE lane!"
+    },
+    {
+      "id": "sweeping-laser",
+      "name": "Sweeping Laser",
+      "pattern": "dodge_lane",
+      "damage": 2,
+      "telegraphMs": 1150,
+      "activeMs": 300,
+      "recoveryMs": 700,
+      "action": "Laser",
+      "sound": "laser",
+      "warn": "DODGE the Sweeping Laser!"
+    },
+    {
+      "id": "overhead-laser",
+      "name": "Overhead Laser",
+      "pattern": "dodge_overhead",
+      "damage": 2,
+      "telegraphMs": 1150,
+      "activeMs": 300,
+      "recoveryMs": 700,
+      "action": "Laser",
+      "sound": "laser",
+      "warn": "DUCK under the beam!"
+    }
+  ],
+  "rewards": {
+    "xp": 600,
+    "artifactId": "aegis-singularity-core",
+    "rarity": "legendary"
+  }
+}

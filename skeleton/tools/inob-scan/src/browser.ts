@@ -2,13 +2,13 @@
 import { parseObjectYaml, type Manifest, type ObjectConfig } from "@inob/core";
 import { scanSpriteJson } from "./sprite-core.js";
 import { buildManifest, serializeManifest } from "./manifest-core.js";
-import { runChecks, scanSecretsText, type FileEntry } from "./checks.js";
+import { runChecks, type FileEntry } from "./checks.js";
 import { sha256Hex } from "./hash-web.js";
 import type { Finding } from "./findings.js";
 
 export { serializeManifest, buildManifest };
 export { scanSpriteJson, UNSUPPORTED_SPRITE } from "./sprite-core.js";
-export { runChecks, type FileEntry } from "./checks.js";
+export { runChecks, escapesFolder, isTextFilePath, type FileEntry } from "./checks.js";
 export { formatLine, type Finding } from "./findings.js";
 export { sha256Hex } from "./hash-web.js";
 
@@ -35,10 +35,7 @@ export function validateObject(config: ObjectConfig | string, manifest: Manifest
   if (typeof config === "string") {
     const r = parseObjectYaml(config);
     if (!r.ok) {
-      return [
-        ...r.errors.map((e): Finding => ({ severity: "error", file: "object.yaml", line: e.line ?? 0, column: e.column ?? 0, path: e.path, code: e.code, message: e.message })),
-        ...scanSecretsText(config),
-      ];
+      return r.errors.map((e): Finding => ({ severity: "error", file: "object.yaml", line: e.line ?? 0, column: e.column ?? 0, path: e.path, code: e.code, message: e.message }));
     }
     config = r.value;
   }

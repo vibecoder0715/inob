@@ -1,30 +1,26 @@
-// Voice_Chain (Requirement 46): configured provider -> optional extras (e.g. Kokoro) -> Web Speech.
-// A sentence that fails, or produces no audio within 3000 ms, falls to the next adapter.
-// If every adapter fails the sentence is display-only and the next sentence continues.
-import type { VoiceConfig } from "@inob/core";
-import type { SpeakOptions, TtsAdapter, TtsChain } from "./tts-adapter.js";
+// Voice chain: the object's voice -> optional extras -> browser fallback voice.
+// A sentence that fails, or does not start in time, falls to the next adapter. If every adapter
+// fails the sentence is display-only and the next sentence continues.
+import type { PublicVoiceConfig, VoiceConfig } from "@inob/core";
+import type { SpeakOptions, TtsAdapter, TtsChain, VoiceOverride } from "./tts-adapter.js";
 import { WebSpeechTts } from "./webspeech-tts.js";
-import { AudioTts, type AudioSource } from "./audio-tts.js";
+import { AudioTts } from "./audio-tts.js";
 import { resolveVoice } from "./voice-presets.js";
-
 export const START_TIMEOUT_MS = 3000;
-
-/** Proxy TTS body (POST /tts). The proxy adds the key named by `key` server-side. */
-export interface ProxyTtsBody { provider: "elevenlabs" | "openai"; key: string; voiceId?: string; text: string }
-export type ProxyTtsTransport = (body: ProxyTtsBody, signal?: AbortSignal) => Promise<ArrayBuffer>;
-
+/** Providers synthesized by the server (keys, URLs, and reference clips stay there). */
+export const SERVER_VOICES = new Set(["gpt-sovits", "alltalk", "elevenlabs", "openai"]);
+export interface ServerTtsRequest { text: string; voiceOverride?: VoiceOverride | undefined }
+/** POST /tts for this object. Returns encoded audio. */
+export type ServerTtsTransport = (req: ServerTtsRequest, signal?: AbortSignal) => Promise<ArrayBuffer>;
 export interface VoiceChainOptions {
-  /** Needed for elevenlabs/openai voices. */
-  proxyTts?: ProxyTtsTransport;
-  /** Extra adapters tried after the configured provider and before Web Speech (e.g. Kokoro, GPT-SoVITS). */
+  /** The server /tts route for this object. Without it, server voices are skipped. */
+  serverTts?: ServerTtsTransport;
+  /** Extra adapters tried after the configured voice and before the fallback voice. */
   extra?: TtsAdapter[];
-  /** Adapter factory for gpt-sovits / alltalk / kokoro providers (see skeleton/recipes). */
-  custom?: (voice: VoiceConfig) => TtsAdapter | null;
-  /** Override Web Speech (tests). */
+  /** Override the Web Speech fallback (tests). */
   webSpeech?: TtsAdapter;
 }
-
-/** An ordered chain of adapters; first one that starts within START_TIMEOUT_MS wins. */
+/** An ordered chain of adapters; the first that starts within its start timeout wins. */
 export function chainOf(adapters: TtsAdapter[], startTimeoutMs = START_TIMEOUT_MS): TtsChain {
   let active: TtsAdapter | null = null;
   return {
@@ -37,10 +33,11 @@ export function chainOf(adapters: TtsAdapter[], startTimeoutMs = START_TIMEOUT_M
         const onAbort = () => ac.abort();
         signal?.addEventListener("abort", onAbort, { once: true });
         let started = false;
+        const limit = a.startTimeoutMs ?? startTimeoutMs;
         try {
           active = a;
           await new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(() => { if (!started) { ac.abort(); reject(new Error(`${a.name}: no audio within ${startTimeoutMs} ms`)); } }, startTimeoutMs);
+            const timer = setTimeout(() => { if (!started) { ac.abort(); reject(new Error(`${a.name}: no audio within ${limit} ms`)); } }, limit);
             a.speak(text, {
               ...opts,
               onStart: () => { started = true; clearTimeout(timer); opts.onStart?.(); },
@@ -51,7 +48,9 @@ export function chainOf(adapters: TtsAdapter[], startTimeoutMs = START_TIMEOUT_M
           return { displayOnly: false, adapter: a.name };
         } catch (e) {
           a.stop();
+          if (signal?.aborted) return { displayOnly: true };
           if (started) { opts.onError?.(e); return { displayOnly: false, adapter: a.name }; } // failed mid-sentence: do not repeat it
+          opts.onError?.(e);
         } finally {
           signal?.removeEventListener("abort", onAbort);
           if (active === a) active = null;
@@ -59,27 +58,27 @@ export function chainOf(adapters: TtsAdapter[], startTimeoutMs = START_TIMEOUT_M
       }
       return { displayOnly: true };
     },
+    prefetch(text, override) {
+      const a = adapters.find((x) => x.isAvailable());
+      a?.prefetch?.(text, override);
+    },
     stop() { for (const a of adapters) a.stop(); },
     pause() { active?.pause?.(); },
     resume() { active?.resume?.(); },
   };
 }
-
+type AnyVoice = VoiceConfig | PublicVoiceConfig;
+const hasBaseUrl = (v: AnyVoice) => ("has_base_url" in v ? v.has_base_url : !!(v as VoiceConfig).base_url);
 /** Build one object's chain from its `voice` block. `voice: none` gives a silent, text-only chain. */
-export function buildVoiceChain(voice: VoiceConfig | "none" | undefined, opts: VoiceChainOptions = {}): TtsChain {
-  if (voice === "none") return chainOf([]);
-  const fallback = resolveVoice(voice?.fallback);
+export function buildVoiceChain(voice: AnyVoice | "none" | undefined, opts: VoiceChainOptions = {}): TtsChain {
+  if (voice === "none" || voice?.provider === "none") return chainOf([]);
   const list: TtsAdapter[] = [];
-  if (voice && (voice.provider === "elevenlabs" || voice.provider === "openai") && opts.proxyTts && voice.key) {
-    const tts = opts.proxyTts;
-    const body = { provider: voice.provider, key: voice.key, ...(voice.voice_id ? { voiceId: voice.voice_id } : {}) };
-    const source: AudioSource = (text, signal) => tts({ ...body, text }, signal);
-    list.push(new AudioTts(voice.provider, source));
-  } else if (voice && voice.provider !== "webspeech" && opts.custom) {
-    const a = opts.custom(voice);
-    if (a) list.push(a);
+  if (voice && opts.serverTts && (SERVER_VOICES.has(voice.provider) || (voice.provider === "kokoro" && hasBaseUrl(voice)))) {
+    const tts = opts.serverTts;
+    list.push(new AudioTts(voice.provider, (text, signal, voiceOverride) => tts({ text, voiceOverride }, signal)));
   }
   list.push(...(opts.extra ?? []));
-  list.push(opts.webSpeech ?? new WebSpeechTts(fallback));
+  const fb = voice?.fallback;
+  if (fb !== false) list.push(opts.webSpeech ?? new WebSpeechTts(resolveVoice(fb)));
   return chainOf(list);
 }

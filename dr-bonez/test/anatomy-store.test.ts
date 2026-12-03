@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { QUIZ_BANK, QUIZ_LENGTH } from "../src/bone-catalog.ts";
-import { contextLines, createAnatomyStore, currentQuestion, initAnatomyState, pickQuizOrder, reduceAnatomy } from "../src/anatomy-store.ts";
+import { contextLines, createAnatomyStore, currentQuestion, initAnatomyState, pickQuizOrder, pickReplacement, reduceAnatomy } from "../src/anatomy-store.ts";
 
 describe("anatomy store", () => {
   it("selects only real parts and emits a highlight", () => {
@@ -82,5 +82,47 @@ describe("anatomy store", () => {
     const lines = contextLines(s, (p) => p.toUpperCase());
     expect(lines.join(" ")).toContain("FEMUR");
     expect(lines.join(" ")).toContain("tendons and ligaments");
+  });
+
+  it("QUIZ_CHANGE reveals the old question, swaps in a fresh one, and costs nothing", () => {
+    let s = reduceAnatomy(initAnatomyState(), { type: "QUIZ_START", seed: 2 }).state;
+    // answer one question right so there is a score and a streak to protect
+    s = reduceAnatomy(s, { type: "QUIZ_ANSWER_DIRECT", part: currentQuestion(s)!.expectedPart }).state;
+    s = reduceAnatomy(s, { type: "QUIZ_ASK_NEXT" }).state;
+    const before = s.quiz;
+    const cur = currentQuestion(s)!;
+    const step = reduceAnatomy(s, { type: "QUIZ_CHANGE", seed: 7 });
+    const q = step.state.quiz;
+    expect(step.effects).toHaveLength(1);
+    expect(step.effects[0]).toMatchObject({ type: "quiz_changed", reveal: cur });
+    const next = (step.effects[0] as { next: { id: string } }).next;
+    expect(before.order).not.toContain(next.id);
+    expect(q.order[before.index]).toBe(next.id);
+    expect(q.order).toHaveLength(before.order.length);
+    expect(new Set(q.order).size).toBe(q.order.length);
+    expect([q.score, q.streak, q.bestStreak, q.index]).toEqual([before.score, before.streak, before.bestStreak, before.index]);
+    expect(q.awaiting).toBe(false);
+    // the next ask is the replacement, with the same question number
+    const ask = reduceAnatomy(step.state, { type: "QUIZ_ASK_NEXT" });
+    expect(ask.effects[0]).toMatchObject({ type: "quiz_question", number: before.index + 1 });
+    expect(currentQuestion(ask.state)!.id).toBe(next.id);
+  });
+  it("QUIZ_CHANGE only works on an open question", () => {
+    const idle = initAnatomyState();
+    expect(reduceAnatomy(idle, { type: "QUIZ_CHANGE", seed: 1 }).state).toBe(idle);
+    let s = reduceAnatomy(idle, { type: "QUIZ_START", seed: 1 }).state;
+    s = reduceAnatomy(s, { type: "QUIZ_ANSWER_DIRECT", part: "skull" }).state;      // graded: no longer awaiting
+    const step = reduceAnatomy(s, { type: "QUIZ_CHANGE", seed: 1 });
+    expect(step.state).toBe(s);
+    expect(step.effects).toEqual([]);
+  });
+  it("prefers structures the round has not asked about, and says no when the bank is used up", () => {
+    const order = pickQuizOrder(3);
+    const id = pickReplacement(order, 99)!;
+    const parts = new Set(order.map((o) => QUIZ_BANK.find((q) => q.id === o)!.expectedPart));
+    expect(parts.has(QUIZ_BANK.find((q) => q.id === id)!.expectedPart)).toBe(false);
+    expect(pickReplacement(QUIZ_BANK.map((q) => q.id), 5)).toBeNull();
+    const full = reduceAnatomy({ ...initAnatomyState(), quiz: { ...initAnatomyState().quiz, active: true, awaiting: true, order: QUIZ_BANK.map((q) => q.id) } }, { type: "QUIZ_CHANGE", seed: 1 });
+    expect(full.effects[0]).toMatchObject({ type: "quiz_change_denied" });
   });
 });

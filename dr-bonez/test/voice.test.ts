@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { gateStep, resampleTo16k, type Gate } from "../src/energy-vad.ts";
-import { ClipCache } from "../src/bonez-voice.ts";
+import { ClipCache, createBonezVoice } from "../src/bonez-voice.ts";
 import { createVoiceInput, type MicStatus } from "../src/voice-input.ts";
 
 describe("energy gate", () => {
@@ -36,6 +36,20 @@ describe("ClipCache", () => {
     const a = c.get("a")!;
     expect(new Uint8Array(a)[0]).toBe(1);
     expect(c.get("a")).not.toBe(a);
+  });
+});
+
+describe("createBonezVoice fallback", () => {
+  it("includes gpt-sovits first and webspeech fallback when fallback is enabled", () => {
+    const v = createBonezVoice("/api", "dr-bonez");
+    const chain = v.tts({ provider: "gpt-sovits", has_key: false, has_base_url: true, fallback: { preset: "woman", pitch: 0.85, rate: 1, lang: "en-US" } }, { objectId: "dr-bonez", serverUrl: "/api" });
+    expect(chain.adapters).toEqual(["gpt-sovits", "webspeech"]);
+  });
+
+  it("omits webspeech when fallback is false and returns empty chain for voice: none", () => {
+    const v = createBonezVoice("/api", "dr-bonez");
+    expect(v.tts("none", { objectId: "dr-bonez", serverUrl: "/api" }).adapters).toEqual([]);
+    expect(v.tts({ provider: "gpt-sovits", has_key: false, has_base_url: true, fallback: false }, { objectId: "dr-bonez", serverUrl: "/api" }).adapters).toEqual(["gpt-sovits"]);
   });
 });
 

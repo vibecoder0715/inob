@@ -8,7 +8,7 @@
       "matcher": "skeleton[\\\\/]packages[\\\\/]inob-core[\\\\/]",
       "action": {
         "type": "command",
-        "command": "npx vitest run --project inob-core",
+        "command": "npm run test:core",
         "timeout": 180
       }
     }

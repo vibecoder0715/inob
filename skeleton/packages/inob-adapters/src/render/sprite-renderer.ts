@@ -19,6 +19,8 @@ export class SpriteRenderer implements RenderAdapter {
   private hold = false;
   private idleName = "idle";
   private mouthOpen = false;
+  private mouthElapsed = 0;
+  private expression: string | null = null;
   private procedural = new ProceduralPlayer(() => this.stage?.reducedMotion() ?? false);
   private slot: StageRect = { x: 0, y: 0, w: 200, h: 200 };
   private scaleBase = 1;
@@ -55,14 +57,30 @@ export class SpriteRenderer implements RenderAdapter {
     this.action = a;
     this.seq = frameSequence(a);
     this.elapsed = 0;
-    this.loop = opts.loop ?? (a.name === this.idleName || !!a.loop);
+    this.loop = opts.loop ?? (a.name === this.restName() || !!a.loop);
     this.hold = !!opts.hold;
   }
 
-  /** Switch to a sprite action named after the expression, when there is one. */
+  /**
+   * Sprites have no face overlays: an expression is a looping sprite tag of the same name that
+   * replaces the idle loop. A one-shot action that is playing is never cut off; the expression
+   * starts when it ends. Weight <= 0.5 goes back to the normal idle.
+   */
   setExpression(name: string, weight: number): void {
-    if (weight > 0.5 && this.manifest?.actions.some((a) => a.name === name && a.source === "sprite-tag")) this.play(name);
+    if (!this.manifest) return;
+    const has = this.manifest.actions.some((a) => a.name === name && a.source === "sprite-tag");
+    const atRest = !this.action || this.action.name === this.restName();
+    if (weight > 0.5 && has) this.expression = name;
+    else if (weight <= 0.5 && this.expression === name) this.expression = null;
+    else return;
+    if (atRest) this.play(this.restName(), { loop: true });
   }
+  /** The looping action shown between one-shots: the current expression, else idle. */
+  private restName(): string { return this.expression ?? this.idleName; }
+  /** 2D objects are drawn over 3D ones; the stage asks them first on click. */
+  readonly layer = "2d" as const;
+  /** Draw order inside the 2D layer (higher = in front). */
+  zOrder(): number { return this.container.parent ? this.container.parent.children.indexOf(this.container) : -1; }
 
   setMouth(_shape: string, weight: number): void { this.mouthOpen = weight > 0.3; }
 
@@ -95,14 +113,23 @@ export class SpriteRenderer implements RenderAdapter {
   update(dt: number): void {
     if (!this.sprite || !this.manifest) return;
     let index: number | undefined;
-    const mouth = this.mouthOpen ? this.manifest.actions.find((a) => a.name === (this.manifest!.mouth[0]?.action ?? "mouth_open")) : undefined;
-    if (mouth) index = mouth.from ?? 0;
-    else if (this.action) {
+    // The action timer always advances, also while talking, so animations never freeze.
+    if (this.action) {
       this.elapsed += dt * 1000;
       const r = frameAt(this.seq, this.frames, this.elapsed, this.loop);
       index = r.index;
-      if (r.done && !this.hold) this.play(this.idleName, { loop: true });
+      if (r.done && !this.hold) {
+        this.play(this.restName(), { loop: true });
+        index = this.seq[0] ?? index;          // show the resting loop's first frame right away
+      }
     }
+    // Mouth frames replace the body frame only while resting, never during a one-shot action.
+    const resting = !this.action || this.action.name === this.restName();
+    if (this.mouthOpen && resting) {
+      this.mouthElapsed += dt * 1000;
+      const mouth = this.manifest.actions.find((a) => a.name === (this.manifest!.mouth[0]?.action ?? "mouth_open"));
+      if (mouth) index = frameAt(frameSequence(mouth), this.frames, this.mouthElapsed, true).index;
+    } else this.mouthElapsed = 0;
     if (index !== undefined && this.textures[index]) this.sprite.texture = this.textures[index]!;
     const tr = this.procedural.update(dt);
     const h = (this.frames[0]?.h ?? 100) * this.scaleBase;

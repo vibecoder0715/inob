@@ -2,7 +2,7 @@
   "name": "@inob/core",
   "version": "0.1.0",
   "type": "module",
-  "description": "Pure TypeScript brains of inob: schema, rules engine, guards, deciders, reply tiers, prompt, stream parser, validator, sanitizer, chunker.",
+  "description": "Pure TypeScript core of inob: object.yaml schema, public-config sanitizer, prompt builder, <think>-safe stream tag parser, response validator, sanitizer, sentence chunker.",
   "license": "MIT",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

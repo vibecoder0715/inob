@@ -8,6 +8,10 @@ export type UserIntent =
   | { kind: "layer"; mode: LayerMode }
   | { kind: "quiz_start" }
   | { kind: "quiz_stop" }
+  /** During a quiz: "repeat the question" asks it again, word for word. */
+  | { kind: "quiz_repeat" }
+  /** During a quiz: "change the question" reveals the answer, then asks a new one (no marks lost). */
+  | { kind: "quiz_change" }
   /** "Stop!", "be quiet": ends a quiz, or just cuts him off. */
   | { kind: "hush" }
   | { kind: "reset_body" }
@@ -46,16 +50,32 @@ export function findParts(text: string): AnatomyPartId[] {
   return scored.sort((a, b) => b[1] - a[1] || PART_IDS.indexOf(a[0]) - PART_IDS.indexOf(b[0])).map(([id]) => id);
 }
 
+const REPEAT_BARE = ["repeat", "again", "pardon", "sorry", "what", "huh", "come again", "once more", "one more time"];
+const REPEAT_PHRASES = ["repeat question", "repeat the question", "repeat that", "repeat it", "repeat please", "say it again", "say that again", "say again", "ask again", "ask it again", "ask me again", "again please", "what was the question", "what was that", "what did you say", "what is the question", "can you repeat", "could you repeat", "please repeat", "i didnt hear", "i didnt catch", "i missed that", "pardon me", "sorry what", "say the question again"];
+const CHANGE_BARE = ["next", "skip", "pass", "change", "swap", "another", "different"];
+const CHANGE_PHRASES = ["change question", "change the question", "change this question", "change it", "next question", "next one", "different question", "another question", "another one", "new question", "skip question", "skip the question", "skip this", "skip it", "give me another", "give me a different", "give me a new", "swap question", "swap the question", "i dont know", "dont know", "no idea", "not sure", "i have no idea", "too hard", "too difficult", "try another", "try a different", "ask me something else", "something else"];
+/** Quiz-only voice and text commands: short phrases only, never a long question that merely contains a word. */
+function quizRoute(t: string): "quiz_repeat" | "quiz_change" | null {
+  const bare = t.trim().replace(/^(?:(?:please|ok|okay|hey|um|uh|dr bonez|doctor|bonez|can you|could you|will you|would you|just) )+/, "").replace(/(?: (?:please|dr bonez|doctor|bonez|thanks|thank you))+$/, "").trim();
+  const words = bare ? bare.split(" ").length : 0;
+  if (!words || words > 7) return null;
+  if (REPEAT_BARE.includes(bare) || any(` ${bare} `, REPEAT_PHRASES)) return "quiz_repeat";
+  if (CHANGE_BARE.includes(bare) || any(` ${bare} `, CHANGE_PHRASES)) return "quiz_change";
+  return null;
+}
+
 const HUSH = ["stop", "stop it", "stop talking", "please stop", "be quiet", "quiet", "shut up", "shh", "shhh", "hush", "enough", "thats enough", "no more", "i give up", "pause"];
 /** A short "stop!" style interruption (never a long question that merely contains "stop"). */
 const isHush = (t: string): boolean => t.trim().split(" ").length <= 4 && any(t, HUSH);
 
-export function classifyUserInput(text: string): UserIntent {
+/** `ctx.quiz`: a quiz is running, so "repeat" and "change the question" are commands, not chat. */
+export function classifyUserInput(text: string, ctx: { quiz?: boolean } = {}): UserIntent {
   const t = normalize(text);
   if (t.trim() === "") return { kind: "unknown" };
   if (any(t, ["start quiz", "start the quiz", "quiz me", "begin quiz", "play quiz", "start a quiz", "take a quiz"])) return { kind: "quiz_start" };
   if (any(t, ["stop quiz", "stop the quiz", "end quiz", "end the quiz", "quit quiz", "cancel quiz", "no more quiz", "no more question",
     "stop asking", "stop the question", "stop quizzing", "end the question", "quit the quiz", "skip the quiz"])) return { kind: "quiz_stop" };
+  if (ctx.quiz) { const q = quizRoute(t); if (q) return { kind: q }; }
   if (isHush(t)) return { kind: "hush" };
   if (any(t, ["put all back", "put everything back", "reassemble", "put it all back", "reset body", "put back all"])) return { kind: "reset_body" };
   if (any(t, ["x-ray", "xray", "x ray", "highlight tendons", "tendons and ligaments", "soft tissue", "show tendons", "show ligaments"])) return { kind: "layer", mode: "soft_focus" };
@@ -83,7 +103,7 @@ export function classifyUserInput(text: string): UserIntent {
 
 /** True when the text is a command the app handles itself (never sent to the AI). */
 export const isCommand = (i: UserIntent): boolean =>
-  i.kind === "view" || i.kind === "layer" || i.kind === "quiz_start" || i.kind === "quiz_stop" || i.kind === "hush" || i.kind === "reset_body" || i.kind === "detach";
+  i.kind === "view" || i.kind === "layer" || i.kind === "quiz_start" || i.kind === "quiz_stop" || i.kind === "quiz_repeat" || i.kind === "quiz_change" || i.kind === "hush" || i.kind === "reset_body" || i.kind === "detach";
 
 /** The best offline reply for an intent. `n` rotates between a part's facts. */
 export function offlineReply(i: UserIntent, n = 0): string {
@@ -96,6 +116,8 @@ export function offlineReply(i: UserIntent, n = 0): string {
     case "layer": return i.mode === "all" ? LINES.layerAll : i.mode === "soft_focus" ? LINES.layerSoft : LINES.layerBones;
     case "quiz_start": return LINES.quizStart;
     case "quiz_stop": return LINES.quizStopped;
+    case "quiz_repeat": return LINES.quizRepeatAck;
+    case "quiz_change": return LINES.quizChangeAck;
     case "hush": return LINES.hush;
     case "reset_body": return LINES.allBack;
     case "detach": return PARTS[i.part].detachQuip;

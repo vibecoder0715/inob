@@ -82,4 +82,29 @@ describe("offline matcher", () => {
     expect(offlineReply({ kind: "part", part: "foot" }, 1)).toBe(f[1]);
     expect(offlineReply({ kind: "part", part: "foot" }, f.length)).toBe(f[0]);
   });
+
+  describe("quiz routes (only while a quiz is running)", () => {
+    const q = { quiz: true };
+    it.each([
+      "repeat", "Repeat the question", "repeat question please", "can you repeat that?", "say it again", "what was the question?", "pardon", "once more", "Dr. Bonez, could you repeat the question",
+    ])("%s -> repeat", (text) => expect(classifyUserInput(text, q)).toEqual({ kind: "quiz_repeat" }));
+    it.each([
+      "change question", "change the question", "Can you change the question?", "next question", "skip", "skip this one", "another question", "give me a different question", "I don't know", "no idea", "new question please",
+    ])("%s -> change", (text) => expect(classifyUserInput(text, q)).toEqual({ kind: "quiz_change" }));
+    it("they are commands, never sent to the AI or graded as answers", () => {
+      expect(isCommand(classifyUserInput("repeat the question", q))).toBe(true);
+      expect(isCommand(classifyUserInput("change the question", q))).toBe(true);
+    });
+    it("outside a quiz the same words are ordinary chat", () => {
+      for (const text of ["repeat the question", "change the question", "skip", "next question"]) {
+        expect(["quiz_repeat", "quiz_change"]).not.toContain(classifyUserInput(text).kind);
+      }
+    });
+    it("real answers and long questions are not hijacked", () => {
+      expect(classifyUserInput("the femur", q)).toEqual({ kind: "part", part: "femur" });
+      expect(classifyUserInput("is it the bone that helps me skip rope without hurting my knees", q).kind).not.toBe("quiz_change");
+      expect(classifyUserInput("tell me about the femur again and again and again please", q).kind).not.toBe("quiz_repeat");
+      expect(classifyUserInput("stop the quiz", q)).toEqual({ kind: "quiz_stop" });
+    });
+  });
 });

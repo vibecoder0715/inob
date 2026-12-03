@@ -45,6 +45,8 @@ export type AnatomyAction =
   | { type: "QUIZ_ANSWER_DIRECT"; part: string }
   | { type: "QUIZ_ANSWER_UNCLEAR" }
   | { type: "QUIZ_AI_GRADE"; correct: boolean }
+  /** Swap the current question for a fresh one: no score, no streak change, no question used up. */
+  | { type: "QUIZ_CHANGE"; seed: number }
   | { type: "QUIZ_STOP" };
 
 export type AnatomyEffect =
@@ -58,6 +60,10 @@ export type AnatomyEffect =
   | { type: "quiz_question"; question: QuizQuestion; number: number }
   | { type: "quiz_result"; correct: boolean; expectedPart: AnatomyPartId; question: QuizQuestion; via: "direct" | "ai" }
   | { type: "quiz_ask_ai"; question: QuizQuestion }
+  /** The current question was swapped: reveal `reveal` (with its explanation), then ask `next`. */
+  | { type: "quiz_changed"; reveal: QuizQuestion; next: QuizQuestion }
+  /** No fresh question is left to swap in (the current one stays). */
+  | { type: "quiz_change_denied"; question: QuizQuestion }
   | { type: "quiz_done"; score: number; total: number; bestStreak: number }
   | { type: "quiz_stopped" };
 
@@ -107,6 +113,21 @@ export function pickQuizOrder(seed: number, bank: readonly QuizQuestion[] = QUIZ
     seen.add(p);
   }
   return [...fresh, ...repeat].slice(0, Math.min(count, ids.length));
+}
+
+/**
+ * A question that is not in this round yet, chosen by seed: structures the round has not asked
+ * about come first. Null when every question of the bank is already in the round. Pure.
+ */
+export function pickReplacement(order: readonly string[], seed: number, bank: readonly QuizQuestion[] = QUIZ_BANK): string | null {
+  const inRound = new Set(order);
+  const parts = new Set(order.map((id) => bank.find((b) => b.id === id)?.expectedPart));
+  const fresh = bank.filter((b) => !inRound.has(b.id));
+  if (!fresh.length) return null;
+  const unseen = fresh.filter((b) => !parts.has(b.expectedPart));
+  const pool = unseen.length ? unseen : fresh;
+  const [r] = nextRandom(seed >>> 0);
+  return pool[Math.floor(r * pool.length)]!.id;
 }
 
 const normRotation = (r: number): number => {
@@ -178,6 +199,17 @@ export function reduceAnatomy(state: AnatomyState, action: AnatomyAction): Step 
       const cur = currentQuestion(s);
       if (!q.active || !q.awaiting || !q.aiMayGrade || !cur) return none();
       return grade(s, cur, action.correct, "ai");
+    }
+    case "QUIZ_CHANGE": {
+      const cur = currentQuestion(s);
+      if (!q.active || !q.awaiting || !cur) return none();
+      const nextId = pickReplacement(q.order, action.seed);
+      const next = nextId ? questionById(nextId) : undefined;
+      if (!next) return { state: s, effects: [{ type: "quiz_change_denied", question: cur }] };
+      const order = q.order.slice();
+      order[q.index] = next.id;
+      // nothing is graded: score, streak and the number of questions stay as they were
+      return { state: { ...s, quiz: { ...q, order, awaiting: false, aiMayGrade: false } }, effects: [{ type: "quiz_changed", reveal: cur, next }] };
     }
     case "QUIZ_STOP":
       if (!q.active) return none();

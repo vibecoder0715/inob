@@ -1,33 +1,36 @@
-// speech_start / speech_end bookkeeping (Requirements 38.8–38.10): exactly one end per start.
-import type { SpeechMsg } from "./event-bus.js";
-
-type Kind = SpeechMsg["kind"];
-type Reason = NonNullable<SpeechMsg["reason"]>;
-interface U { objectId: string; kind: Kind; phase: "new" | "started" }
-
+// speech_start / speech_end bookkeeping: exactly one end per start, and a promise per utterance.
+import type { SpeechEndReason, SpeechKind } from "./events.js";
+export interface SpeechMsg { type: "speech_start" | "speech_end"; objectId: string; utteranceId: string; kind: SpeechKind; reason?: SpeechEndReason }
+interface U { objectId: string; kind: SpeechKind; phase: "new" | "started"; waiters: ((r: SpeechEndReason) => void)[] }
 export class UtteranceTracker {
   private seq = 0;
   private all = new Map<string, U>();
-  constructor(private publish: (m: SpeechMsg) => void, private now: () => number) {}
-
-  create(objectId: string, kind: Kind): string {
+  constructor(private publish: (m: SpeechMsg) => void) {}
+  create(objectId: string, kind: SpeechKind): string {
     const id = `${objectId}:${++this.seq}`;
-    this.all.set(id, { objectId, kind, phase: "new" });
+    this.all.set(id, { objectId, kind, phase: "new", waiters: [] });
     return id;
   }
   started(id: string): void {
     const u = this.all.get(id);
     if (!u || u.phase !== "new") return;
     u.phase = "started";
-    this.publish({ type: "speech_start", object_id: u.objectId, utterance_id: id, kind: u.kind, ts: this.now() });
+    this.publish({ type: "speech_start", objectId: u.objectId, utteranceId: id, kind: u.kind });
   }
-  ended(id: string, reason: Reason): void {
+  ended(id: string, reason: SpeechEndReason): void {
     const u = this.all.get(id);
     if (!u) return;
-    if (u.phase === "started") this.publish({ type: "speech_end", object_id: u.objectId, utterance_id: id, kind: u.kind, reason, ts: this.now() });
     this.all.delete(id);
+    if (u.phase === "started") this.publish({ type: "speech_end", objectId: u.objectId, utteranceId: id, kind: u.kind, reason });
+    for (const w of u.waiters) w(reason);
   }
-  endAllFor(objectId: string, reason: Reason): void {
+  /** Resolves when the utterance ends (immediately "done" for an unknown id). */
+  whenEnded(id: string): Promise<SpeechEndReason> {
+    const u = this.all.get(id);
+    if (!u) return Promise.resolve("done");
+    return new Promise((res) => u.waiters.push(res));
+  }
+  endAllFor(objectId: string, reason: SpeechEndReason): void {
     for (const [id, u] of [...this.all]) if (u.objectId === objectId) this.ended(id, reason);
   }
   isOpen(id: string): boolean { return this.all.has(id); }

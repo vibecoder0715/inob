@@ -106,4 +106,61 @@ describe("quiz controller", () => {
     expect(t.said.length).toBeGreaterThan(before);
     expect(t.store.state.quiz.awaiting).toBe(true);
   });
+  it("repeat asks the very same question again, word for word", async () => {
+    const t = await boot({ ai: false });
+    t.quiz.start(1);
+    await run(t.clock, 3000);
+    const q = currentQuestion(t.store.state)!;
+    // everything said from "Question 1." on is the question (subtitles arrive one sentence at a time)
+    const spoken = () => t.said.slice(t.said.findIndex((s) => s.startsWith("Question 1.")));
+    const original = spoken().join(" ");
+    expect(original).toContain(q.prompt.split(".")[0]!);
+    const before = t.said.length;
+    expect(t.quiz.repeat()).toBe(true);
+    await run(t.clock, 3000);
+    expect(t.said.slice(before).join(" ")).toBe(original);
+    const s = t.store.state.quiz;
+    expect([s.index, s.score, s.awaiting]).toEqual([0, 0, true]);
+    expect(currentQuestion(t.store.state)!.id).toBe(q.id);
+  });  it("change reveals the answer with its explanation first, then asks a new question, no marks lost", async () => {
+    const t = await boot({ ai: false });
+    t.quiz.start(1);
+    await run(t.clock, 3000);
+    // earn a point first so there is something that must not be lost
+    const first = currentQuestion(t.store.state)!;
+    t.quiz.answerPart(first.expectedPart);
+    await run(t.clock, 4000);
+    const old = currentQuestion(t.store.state)!;
+    expect(t.store.state.quiz.score).toBe(1);
+    t.shown.length = 0;
+    const heard = t.said.length;
+    expect(t.quiz.change(77)).toBe(true);
+    await run(t.clock, 6000);
+    const after = t.store.state.quiz;
+    const now = currentQuestion(t.store.state)!;
+    expect(now.id).not.toBe(old.id);
+    expect(after.score).toBe(1);
+    expect(after.streak).toBe(1);
+    expect(after.index).toBe(1);
+    expect(after.order).toHaveLength(5);
+    expect(after.awaiting).toBe(true);
+    expect(t.shown).toEqual([old.expectedPart]);                       // the answer is shown on the model
+    const lines = t.said.slice(heard);
+    const reveal = lines.findIndex((s) => s.includes(old.offlineTip.split(".")[0]!));
+    const fresh = lines.findIndex((s) => s.includes(now.prompt.slice(0, 25)));
+    expect(reveal).toBeGreaterThanOrEqual(0);                          // explanation first...
+    expect(fresh).toBeGreaterThan(reveal);                             // ...then the new question
+    expect(lines.some((s) => s.includes("no marks lost"))).toBe(true);
+    expect(lines[fresh]).toContain("Question 2.");
+  });
+  it("repeat and change do nothing when no question is open", async () => {
+    const t = await boot({ ai: false });
+    expect(t.quiz.repeat()).toBe(false);
+    expect(t.quiz.change(1)).toBe(false);
+    t.quiz.start(1);
+    await run(t.clock, 3000);
+    t.quiz.answerPart(currentQuestion(t.store.state)!.expectedPart);   // now giving feedback: not awaiting
+    expect(t.quiz.change(1)).toBe(false);
+    expect(t.quiz.repeat()).toBe(false);
+  });
 });

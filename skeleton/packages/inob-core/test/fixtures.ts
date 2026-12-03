@@ -1,77 +1,51 @@
 import { parseObjectYaml } from "../src/parse/parse-object.js";
 import type { ObjectConfig } from "../src/schema/object-schema.js";
 import type { Manifest } from "../src/manifest/manifest-types.js";
-
-export const GOBLIN_YAML = `name: Grub the Goblin
-model: model.glb
+export const HU_TAO_YAML = `name: Hu Tao
+id: hu-tao
+model: model.vrm
+tags: [assistant, character]
+idle_action: Idle
+procedural: true
+alias:
+  Wave: ArmWave_01
 persona: |
-  A cowardly, sarcastic goblin. Short lines.
-tags: [monster, goblin]
+  The playful 77th Director of the Wangsheng Funeral Parlor. Short, witty sentences.
 brain:
-  - { provider: gemini, model: gemini-flash-lite, key: GEMINI_KEY_1 }
-  - { provider: ollama, model: llama3.2 }
+  - provider: ollama
+    model: qwen3:8b
+    base_url: http://127.0.0.1:11434/v1
+    think: false
+    timeout_ms: 15000
+  - provider: gemini
+    model: gemini-2.5-flash-lite
+    api_key: "AIza-test-secret-value-123456"
+    timeout_ms: 8000
 ai:
-  mode: fallback
-  timeout_ms: 2500
-  min_confidence: 0.7
-  actions: [Idle, Taunt, Roar]
-  expressions: [happy, angry]
-  events: []
+  enabled: true
+  max_tokens: 150
+  history: 8
 voice:
-  provider: webspeech
-  fallback: { preset: boy, pitch: 0.8, rate: 1.0, lang: en-US }
-decide:
-  intent: { choice: [greet, taunt, other], examples: { greet: ["hello", "hi there", "hey"], taunt: ["you are weak", "loser"] } }
-  rude:   { yesno: "The user is insulting the monster", examples: { yes: ["stupid", "ugly"], no: ["thanks"] } }
-replies:
-  - when: { intent: greet }
-    say: ["Oi! Who goes there?", "Not another hero..."]
-    action: Taunt
-  - when: { default: true }
-    say: ["Bah."]
-sounds: { hit: sounds/hit.ogg, die: sounds/die.ogg }
-barks:
-  hurt: ["Gah!", "You'll pay!"]
-  mock: ["Ha! Did that hurt?", "Better you than me!"]
-  idle: ["Grr."]
-state:
-  hp:    { type: number, min: 0, max: 100, start: 100 }
-  combo: { type: number, min: 0, max: 10,  start: 0 }
-  phase: { type: enum, values: [calm, angry, dead], start: calm }
-  detached: { type: set, start: [] }
-on:
-  slash:
-    do:   [ { dec: hp, by: 10 }, { inc: combo } ]
-    play: { action: Hit, sound: hit, bark: hurt }
-    emit: [ hit ]
-  others.hit:
-    play: { action: Taunt, bark: mock }
-when:
-  - if: "hp <= 0"
-    do:   [ { set: phase, to: dead } ]
-    play: { action: Death, sound: die }
-    ask_ai: "You died. Say your last words."
-  - if: "hp <= 40 and phase == calm"
-    do:   [ { set: phase, to: angry } ]
-    play: { action: Roar }
-    ask_ai: "You are now enraged."
+  provider: gpt-sovits
+  base_url: http://127.0.0.1:9880
+  ref_audio: voice/ref.wav
+  ref_text: voice/ref.txt
+  text_lang: en
+  fallback: { preset: girl, pitch: 1.2, rate: 1.05, lang: en-US }
+sounds:
+  hit: sounds/hit.wav
+  happy: sounds/laugh.mp3
 `;
-
-export function goblin(): ObjectConfig {
-  const r = parseObjectYaml(GOBLIN_YAML);
-  if (!r.ok) throw new Error(JSON.stringify(r.errors));
-  return r.value;
+export function huTao(): ObjectConfig {
+  return cfgOf(HU_TAO_YAML);
 }
-
 /** Parse YAML that must be valid; throws with the issues otherwise. */
 export function cfgOf(yaml: string): ObjectConfig {
   const r = parseObjectYaml(yaml);
   if (!r.ok) throw new Error(JSON.stringify(r.errors, null, 2));
   return r.value;
 }
-
-export const BASE = `name: T\nmodel: m.glb\npersona: p\n`;
-
+export const BASE = `name: T\nmodel: m.glb\n`;
 export function manifestOf(actions: string[], extra: Partial<Manifest> = {}): Manifest {
   return {
     manifest_version: 1,
@@ -90,5 +64,9 @@ export function manifestOf(actions: string[], extra: Partial<Manifest> = {}): Ma
     ...extra,
   };
 }
-
-export const GOBLIN_MANIFEST = manifestOf(["Idle", "Taunt", "Roar", "Hit", "Death"], { expressions: ["happy", "angry"] });
+export const HU_TAO_MANIFEST = manifestOf(["Idle", "ArmWave_01", "Jump", "hop", "spin"], {
+  model_type: "vrm",
+  expressions: ["happy", "angry", "aa", "ih", "ou", "blink", "lookUp"],
+  parts: [{ name: "Head", kind: "node" }, { name: "Hat", kind: "mesh" }],
+  mouth: [{ shape: "aa", meshes: [] }, { shape: "ih", meshes: [] }, { shape: "ou", meshes: [] }],
+});

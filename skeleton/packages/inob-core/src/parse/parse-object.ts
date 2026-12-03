@@ -1,6 +1,7 @@
 import { parseDocument, isAlias, isMap, isSeq, isPair, isScalar, isNode, type Document, type Node } from "yaml";
 import { ObjectSchema, type ObjectConfig } from "../schema/object-schema.js";
 import { ok, err, issue, type Result, type Issue } from "../util/result.js";
+import { REMOVED_KEYS } from "../schema/reserved.js";
 
 export const MAX_OBJECT_YAML_BYTES = 256 * 1024;
 
@@ -63,6 +64,11 @@ function parseInner(text: string): Result<ObjectConfig> {
   }
 
   const js: unknown = doc.toJS({ mapAsMap: false });
+  // Old rules-engine keys get a migration hint instead of a bare "unrecognized key".
+  const removed = Object.keys(js as Record<string, unknown>).filter((k) => Object.prototype.hasOwnProperty.call(REMOVED_KEYS, k));
+  if (removed.length) {
+    return err(removed.map((k) => issue("E_REMOVED_KEY", `\`${k}\` is no longer part of object.yaml: ${REMOVED_KEYS[k]}`, k, "error", keyLoc(doc, k, text))));
+  }
   const parsed = ObjectSchema.safeParse(js);
   if (!parsed.success) {
     const errors = parsed.error.issues.map((zi) => {
@@ -115,4 +121,12 @@ export function lineCol(text: string, offset: number): { line: number; column: n
     if (text[i] === "\n") { line++; column = 1; } else column++;
   }
   return { line, column };
+}
+
+/** Line/column of a top-level key itself (not its value). */
+function keyLoc(doc: Document, key: string, text: string): { line: number; column: number } | undefined {
+  if (!isMap(doc.contents)) return undefined;
+  const pair = doc.contents.items.find((p) => isScalar(p.key) && String(p.key.value) === key);
+  const range = pair && isNode(pair.key) ? pair.key.range : undefined;
+  return range ? lineCol(text, range[0]) : undefined;
 }

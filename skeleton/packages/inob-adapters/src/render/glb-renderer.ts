@@ -1,6 +1,7 @@
 // GLB renderer (Requirement 42): GLTFLoader + AnimationMixer, morph-target expressions, parts, pick.
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { Manifest } from "@inob/core";
 import {
   clamp01, manifestModelPath,
@@ -13,6 +14,11 @@ const FADE_S = 0.2;               // 200 ms cross-fade (40.4)
 const DETACH_S = 0.4;             // 400 ms part tween (40.9)
 const MODEL_HEIGHT = 1.6;         // normalized model height in world units
 const HIGHLIGHT = new THREE.Color(0xff7518);
+
+/** A GLTFLoader that also reads meshopt-compressed models (EXT_meshopt_compression). */
+export function newGltfLoader(): GLTFLoader {
+  return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+}
 
 interface PartState {
   obj: THREE.Object3D;
@@ -43,6 +49,8 @@ export class GlbRenderer implements RenderAdapter {
   private mouthMeshes = new Map<string, THREE.Mesh[]>();
   private raycaster = new THREE.Raycaster();
   private baseScale = 1;
+  /** Body bounds (pivot space) the detach tray is laid out from. */
+  private trayBox: { min: THREE.Vector3; max: THREE.Vector3 } | null = null;
 
   async load(folderUrl: string, manifest: Manifest, opts: LoadOptions = {}): Promise<void> {
     this.stage = opts.stage ?? null;
@@ -53,7 +61,7 @@ export class GlbRenderer implements RenderAdapter {
   }
 
   protected async loadGltf(url: string, _resolve: (rel: string) => string, _manifest: Manifest): Promise<GLTF> {
-    return new GLTFLoader().loadAsync(url);
+    return newGltfLoader().loadAsync(url);
   }
 
   protected setup(model: THREE.Object3D, animations: THREE.AnimationClip[], manifest: Manifest): void {
@@ -172,22 +180,43 @@ export class GlbRenderer implements RenderAdapter {
     this.raycaster.setFromCamera(new THREE.Vector2((x / w) * 2 - 1, -(y / h) * 2 + 1), this.stage.camera);
     const hits = this.raycaster.intersectObject(this.root, true);
     if (!hits.length) return { hit: false, part: null };
-    for (const hit of hits) { const part = this.owningPart(hit.object); if (part) return { hit: true, part }; }
-    return { hit: true, part: null };
+    const distance = hits[0]!.distance;
+    // The part of the nearest surface; a non-part surface in front means no part.
+    const part = this.owningPart(hits[0]!.object);
+    return { hit: true, part, distance };
   }
 
   getScreenBounds(): StageRect | null {
     if (!this.stage || !this.model || !this.root.visible) return null;
-    const box = new THREE.Box3().setFromObject(this.root);
+    return this.projectBox(this.root, 2);
+  }
+
+  getPartScreenBounds(part: string): StageRect | null {
+    const p = this.parts.get(part);
+    if (!p || !this.stage || !this.model || !this.root.visible) return null;
+    return this.projectBox(p.obj, 1);
+  }
+
+  setRotationY(radians: number): void {
+    if (Number.isFinite(radians)) this.root.rotation.y = radians;
+  }
+
+  /** Screen rectangle of an object's world bounding box (8 projected corners), clipped to the stage. */
+  private projectBox(o: THREE.Object3D, margin: number): StageRect | null {
+    if (!this.stage) return null;
+    o.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(o);
     if (box.isEmpty()) return null;
+    const cam = this.stage.camera;
+    cam.updateMatrixWorld();
     const { w, h } = this.stage.size();
     const pts: { x: number; y: number }[] = [];
     for (const xs of [box.min.x, box.max.x]) for (const ys of [box.min.y, box.max.y]) for (const zs of [box.min.z, box.max.z]) {
-      const v = new THREE.Vector3(xs, ys, zs).project(this.stage.camera);
+      const v = new THREE.Vector3(xs, ys, zs).project(cam);
       if (v.z > 1) continue;
       pts.push({ x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h });
     }
-    return boundsOf(pts, { w, h }, 2);
+    return boundsOf(pts, { w, h }, margin);
   }
 
   /** Place in a slot: bottom-center of the slot on the z=0 plane, scaled to the slot height. */
@@ -214,10 +243,13 @@ export class GlbRenderer implements RenderAdapter {
   // ---- parts ----
   detach(part: string, opts: DetachOptions = {}): void {
     const p = this.part(part, "detach"); if (!p || p.detached) return;
-    const box = new THREE.Box3().setFromObject(this.pivot);
-    const min = this.pivot.worldToLocal(box.min.clone());
-    const max = this.pivot.worldToLocal(box.max.clone());
-    const t = trayPosition({ min, max }, opts.slot ?? this.detachedCount());
+    // Measure the tray from the whole body once, before anything is popped out: parts already in
+    // the tray would otherwise widen the box and push every later part further off to the side.
+    if (!this.trayBox || this.detachedCount() === 0) {
+      const box = new THREE.Box3().setFromObject(this.pivot);
+      this.trayBox = { min: this.pivot.worldToLocal(box.min.clone()), max: this.pivot.worldToLocal(box.max.clone()) };
+    }
+    const t = trayPosition(this.trayBox, opts.slot ?? this.detachedCount());
     this.pivot.attach(p.obj);
     const to = new THREE.Vector3(t.x, t.y, t.z);
     if (opts.instant || this.stage?.reducedMotion()) { p.obj.position.copy(to); p.tween = undefined; }

@@ -1,0 +1,138 @@
+{
+  "id": "lavars",
+  "name": "Magma Lavars, Caldera Titan",
+  "culture": "Fictional Volcanic Basalt Wardens",
+  "era": "Primordial Volcanic Era",
+  "maxHp": 5000,
+  "phases": [
+    {
+      "id": "phase-1",
+      "index": 1,
+      "hpRatio": 1.0,
+      "attacks": ["magma-boulder", "shell-slam", "twin-lava-eruption"],
+      "attackEveryMs": 1950,
+      "weakPoint": {
+        "id": "obsidian-core-1",
+        "label": "Cracked Obsidian Seal",
+        "breakDamage": 500,
+        "exposedMs": 4000,
+        "x": 0.5,
+        "y": 0.42,
+        "radius": 0.09
+      },
+      "loreLine": "Phase I: The Caldera cracks open — lava spreads across two lanes!",
+      "enraged": true
+    },
+    {
+      "id": "phase-2",
+      "index": 2,
+      "hpRatio": 0.65,
+      "attacks": ["twin-lava-eruption", "cinder-barrage", "shell-slam", "magma-boulder"],
+      "attackEveryMs": 1700,
+      "weakPoint": {
+        "id": "obsidian-core-2",
+        "label": "Molten Shell Core",
+        "breakDamage": 550,
+        "exposedMs": 4000,
+        "x": 0.5,
+        "y": 0.40,
+        "radius": 0.09
+      },
+      "loreLine": "Phase II: Cinder Barrage & Twin Lava Pools erupt!",
+      "enraged": true
+    },
+    {
+      "id": "phase-3",
+      "index": 3,
+      "hpRatio": 0.30,
+      "attacks": ["twin-lava-eruption", "caldera-shockwave", "cinder-barrage", "shell-slam", "magma-boulder"],
+      "attackEveryMs": 1450,
+      "weakPoint": {
+        "id": "obsidian-core-3",
+        "label": "Erupting Magma Heart",
+        "breakDamage": 650,
+        "exposedMs": 4000,
+        "x": 0.5,
+        "y": 0.38,
+        "radius": 0.095
+      },
+      "loreLine": "Phase III — ERUPTION: The volcano splits apart!",
+      "enraged": true
+    }
+  ],
+  "attacks": [
+    {
+      "id": "magma-boulder",
+      "name": "Magma Boulder",
+      "pattern": "destructible_orb",
+      "damage": 2,
+      "telegraphMs": 1450,
+      "activeMs": 320,
+      "recoveryMs": 750,
+      "count": 1,
+      "radius": 0.06,
+      "counterDamage": 300,
+      "action": "Throw",
+      "sound": "rock",
+      "warn": "SHATTER the Magma Boulder!"
+    },
+    {
+      "id": "shell-slam",
+      "name": "Shell Slam",
+      "pattern": "dodge_lane",
+      "damage": 3,
+      "telegraphMs": 1300,
+      "activeMs": 300,
+      "recoveryMs": 850,
+      "bumper": true,
+      "action": "Attack",
+      "sound": "slam",
+      "warn": "DODGE! Magma Lavars charges!"
+    },
+    {
+      "id": "twin-lava-eruption",
+      "name": "Twin Lava Eruption",
+      "pattern": "lava_spread",
+      "damage": 4,
+      "telegraphMs": 1400,
+      "activeMs": 350,
+      "recoveryMs": 850,
+      "lanesCount": 2,
+      "action": "Throw",
+      "sound": "roar",
+      "warn": "LAVA SPREAD! Move to the SAFE cyan lane!"
+    },
+    {
+      "id": "cinder-barrage",
+      "name": "Cinder Barrage",
+      "pattern": "bullet_spray",
+      "damage": 1,
+      "telegraphMs": 1450,
+      "activeMs": 300,
+      "recoveryMs": 750,
+      "count": 5,
+      "radius": 0.036,
+      "counterDamage": 110,
+      "action": "Throw",
+      "sound": "rock",
+      "warn": "SLASH the flying embers!"
+    },
+    {
+      "id": "caldera-shockwave",
+      "name": "Caldera Shockwave",
+      "pattern": "dodge_overhead",
+      "damage": 2,
+      "telegraphMs": 1200,
+      "activeMs": 300,
+      "recoveryMs": 800,
+      "action": "Attack",
+      "sound": "slam",
+      "warn": "DUCK under the thermal wave!"
+    }
+  ],
+  "rewards": {
+    "xp": 450,
+    "artifactId": "obsidian-ember-crown",
+    "rarity": "rare"
+  }
+}

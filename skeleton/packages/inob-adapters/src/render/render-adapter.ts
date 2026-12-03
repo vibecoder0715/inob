@@ -25,7 +25,12 @@ export interface LoadOptions {
 }
 
 export interface DetachOptions { slot?: number; instant?: boolean }
-export interface PickResult { hit: boolean; part: string | null }
+export interface PickResult {
+  hit: boolean;
+  part: string | null;
+  /** 3D: distance from the camera to the nearest hit point (world units). */
+  distance?: number;
+}
 
 export interface RenderAdapter {
   load(folderUrl: string, manifest: Manifest, opts?: LoadOptions): Promise<void>;
@@ -45,12 +50,20 @@ export interface RenderAdapter {
   place(slot: StageRect): void;
   update(dt: number): void;
   dispose(): void;
+  /** "2d" renderers draw over the 3D scene (default "3d"). */
+  readonly layer?: "2d" | "3d";
+  /** 2D draw order (higher = in front). */
+  zOrder?(): number;
 
   // optional Part methods
   detach?(part: string, opts?: DetachOptions): void;
   attach?(part: string): void;
   isDetached?(part: string): boolean;
   setPartOpacity?(part: string, value: number): void;
+  /** One part's on-screen rectangle in Stage_Pixels, or null when unknown or off-screen. */
+  getPartScreenBounds?(part: string): StageRect | null;
+  /** Turn the whole object around its vertical axis (radians). */
+  setRotationY?(radians: number): void;
 }
 
 export type PartMotion = Required<Pick<RenderAdapter, "detach" | "attach" | "isDetached">>;

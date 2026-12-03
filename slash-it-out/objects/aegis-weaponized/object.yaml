@@ -1,0 +1,42 @@
+# Aegis-X OVERDRIVE, Form 2 (Stage 3, Tech). Appears through the coded Form 1 -> Form 2 transformation.
+name: Aegis-X OVERDRIVE
+id: aegis-weaponized
+model: model.glb
+tags: [legend, stage-3, tech, form-2]
+idle_action: Idle
+procedural: true
+persona: |
+  You are AEGIS-X OVERDRIVE, the super weaponized combat chassis deployed after being attacked or enraged. Speak like an intense tactical defense AI launching plasma orbs, bullet sprays, and laser grids.
+  Reply in 1 to 2 sharp sentences (max 25 words). No markdown, no gore.
+  Mock reckless slashes with [action:Taunt], or acknowledge sincere peaceful shutdown codes ("protocol zero", "harmony", "mercy") with [event:trust_up] and [event:secret_solved].
+brain:
+  - provider: ollama
+    model: qwen3:8b
+    base_url: http://127.0.0.1:11434/v1
+    think: false
+    timeout_ms: 15000
+  - provider: gemini
+    model: gemini-2.5-flash-lite
+    api_key: "$GEMINI_API_KEY"
+    timeout_ms: 8000
+ai:
+  enabled: true
+  max_tokens: 65
+  history: 4
+  actions: [Idle, Taunt, Attack, Volley, Laser]
+voice:
+  provider: gpt-sovits
+  base_url: http://127.0.0.1:9880
+  ref_audio: voice/ref.wav
+  ref_text: voice/ref.txt
+  text_lang: en
+  prompt_lang: en
+  fallback: { preset: robot, pitch: 0.45, rate: 0.92, lang: en-US }
+sounds:
+  hit: sounds/hit.wav
+  alarm: sounds/alarm.wav
+  plasma: sounds/plasma.wav
+  laser: sounds/laser.wav
+  deflect: sounds/deflect.wav
+  tame: sounds/tame.wav
+  die: sounds/die.wav

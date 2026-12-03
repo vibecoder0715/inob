@@ -15,8 +15,7 @@
     "voice": "powershell -ExecutionPolicy Bypass -File scripts/start-voice.ps1",
     "scan": "inob-scan objects",
     "validate:assets": "inob-validate objects",
-    "test": "vitest run",
-    "e2e": "playwright test"
+    "test": "vitest run"
   },
   "dependencies": {
     "@fontsource/chewy": "^5.3.0",
@@ -25,11 +24,10 @@
     "@inob/core": "0.1.0",
     "@inob/proxy": "0.1.0",
     "@inob/runtime": "0.1.0",
-    "@inob/scan": "0.1.0"
+    "@inob/scan": "0.1.0",
+    "@inob/tools": "0.1.0"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.10.2",
-    "@playwright/test": "^1.56.0",
     "happy-dom": "^21.0.4"
   }
 }

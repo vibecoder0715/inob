@@ -1,0 +1,380 @@
+{
+  "actions": [
+    {
+      "duration_ms": 867,
+      "name": "Attack",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 2333,
+      "name": "Death",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 600,
+      "name": "Hit",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 3033,
+      "name": "Idle",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 2133,
+      "name": "Laser",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 1467,
+      "name": "Taunt",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 1600,
+      "name": "TransformIn",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 1333,
+      "name": "Volley",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 667,
+      "name": "Windup",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 450,
+      "name": "hop",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 2000,
+      "loop": true,
+      "name": "idle-bob",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 400,
+      "name": "lunge",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 350,
+      "name": "shake",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 600,
+      "name": "spin",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 300,
+      "name": "squash",
+      "source": "procedural"
+    }
+  ],
+  "bones": [],
+  "expressions": [
+    "aa"
+  ],
+  "has_voice_ref": true,
+  "manifest_version": 1,
+  "model_type": "glb",
+  "mouth": [
+    {
+      "meshes": [
+        "mouth_grille"
+      ],
+      "shape": "aa"
+    }
+  ],
+  "object_id": "aegis-weaponized",
+  "parts": [
+    {
+      "kind": "mesh",
+      "name": "abdomen"
+    },
+    {
+      "kind": "mesh",
+      "name": "back_vents"
+    },
+    {
+      "kind": "mesh",
+      "name": "boot_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "boot_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "cannon_glow_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "cannon_vents_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "chest"
+    },
+    {
+      "kind": "mesh",
+      "name": "chest_lights"
+    },
+    {
+      "kind": "mesh",
+      "name": "core"
+    },
+    {
+      "kind": "mesh",
+      "name": "core_light"
+    },
+    {
+      "kind": "mesh",
+      "name": "core_ring"
+    },
+    {
+      "kind": "mesh",
+      "name": "crest"
+    },
+    {
+      "kind": "mesh",
+      "name": "ear_lights"
+    },
+    {
+      "kind": "mesh",
+      "name": "ears"
+    },
+    {
+      "kind": "mesh",
+      "name": "elbow_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "elbow_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "eyes"
+    },
+    {
+      "kind": "mesh",
+      "name": "farm_core_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "farm_core_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "forearm_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "hand_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "helmet"
+    },
+    {
+      "kind": "mesh",
+      "name": "hip_joints"
+    },
+    {
+      "kind": "mesh",
+      "name": "knee_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "knee_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "kneecap_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "kneecap_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "laser_emitter_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "laser_lights_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "lens"
+    },
+    {
+      "kind": "mesh",
+      "name": "missile_pod_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "missile_pod_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "missiles_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "missiles_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "mouth_grille"
+    },
+    {
+      "kind": "mesh",
+      "name": "neck"
+    },
+    {
+      "kind": "mesh",
+      "name": "neck_rings"
+    },
+    {
+      "kind": "mesh",
+      "name": "palm_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "pauldron_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "pauldron_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "pelvis"
+    },
+    {
+      "kind": "mesh",
+      "name": "plasma_cannon_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "pod_hazard_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "pod_hazard_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "pod_tubes_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "pod_tubes_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "shin_core_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "shin_core_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "shin_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "shin_light_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "shin_light_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "shin_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "shoulderj_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "shoulderj_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "sole_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "sole_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "thigh_core_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "thigh_core_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "thigh_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "thigh_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "thruster_glow"
+    },
+    {
+      "kind": "mesh",
+      "name": "thrusters"
+    },
+    {
+      "kind": "mesh",
+      "name": "uarm_core_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "uarm_core_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "upper_arm_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "upper_arm_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "visor"
+    }
+  ],
+  "scanner_version": "0.1.0",
+  "sounds": [
+    "sounds/alarm.wav",
+    "sounds/deflect.wav",
+    "sounds/die.wav",
+    "sounds/hit.wav",
+    "sounds/laser.wav",
+    "sounds/plasma.wav",
+    "sounds/tame.wav"
+  ],
+  "source_hashes": {
+    "model.glb": "b4237a57a9872d424374a0c602740f228a62e751903a3702faa165ae7566d668"
+  },
+  "warnings": []
+}

@@ -1,7 +1,7 @@
 // Generates Dr. Bonez's sound effects procedurally (deterministic, CC0 by construction).
 //   npm run make:sounds --workspace dr-bonez
 import { join } from "node:path";
-import { biquad, drive, echo, env, fm, mix, noise, osc, rng, shape, writeWav } from "../../tools/sfx/synth.ts";
+import { biquad, drive, echo, env, fm, mix, noise, osc, rng, shape, writeWav } from "../../skeleton-tools/sfx/synth.ts";
 
 const OUT = join(import.meta.dirname, "..", "objects", "dr-bonez", "sounds");
 

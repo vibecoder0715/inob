@@ -2,19 +2,23 @@
   "name": "@inob/proxy",
   "version": "0.1.0",
   "type": "module",
-  "description": "inob LLM/TTS proxy: keys stay server-side. Shared handler, local Node dev server, and a browser client.",
+  "description": "inob server: scans /objects, keeps keys server-side, serves folder-isolated assets, streams /llm and /tts. Vite plugin, standalone Node server, and a browser client.",
   "license": "MIT",
   "exports": {
-    ".": { "types": "./dist/handler.d.ts", "default": "./dist/handler.js" },
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./vite": { "types": "./dist/vite-plugin.d.ts", "default": "./dist/vite-plugin.js" },
     "./dev-server": { "types": "./dist/dev-server.d.ts", "default": "./dist/dev-server.js" },
     "./client": { "types": "./dist/client.d.ts", "default": "./dist/client.js" }
   },
-  "bin": { "inob-dev-proxy": "dist/dev-server.js" },
+  "bin": { "inob-server": "dist/dev-server.js" },
   "files": ["dist"],
-  "scripts": { "build": "tsc -b", "test": "vitest run" },
+  "scripts": { "build": "tsc -b" },
   "dependencies": {
     "@inob/adapters": "0.1.0",
     "@inob/core": "0.1.0",
+    "@inob/scan": "0.1.0",
     "zod": "^3.25.0"
-  }
+  },
+  "peerDependencies": { "vite": ">=5" },
+  "peerDependenciesMeta": { "vite": { "optional": true } }
 }

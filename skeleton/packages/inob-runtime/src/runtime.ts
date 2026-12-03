@@ -1,23 +1,18 @@
-// Public runtime API (Requirement 39): load several objects, route events, run both lanes.
-import {
-  parseObjectYaml, parseManifest, objectId as defaultObjectId, isPersonaPath, KeywordDecider, decisionLabels,
-  sanitize, toSpeech, resolveFallback, makeRng, type Decider, type Decision, type Manifest, type ObjectConfig, type Question,
-} from "@inob/core";
-import { createRenderer, type RenderAdapter, type StageContext } from "@inob/adapters/render";
-import { buildVoiceChain, type TtsChain } from "@inob/adapters/tts";
-import { WebSpeechStt, type SttAdapter } from "@inob/adapters/stt";
-import { streamLlm, requestTts } from "@inob/proxy/client";
-import { EventBus, type BusEvent, type Channel, type ChannelMap, type EventSource } from "./event-bus.js";
-import { Scheduler, systemClock, type Clock } from "./scheduler.js";
-import { makeInstance, type ObjectInstance } from "./object-instance.js";
-import { runFastLane, hashSeed, type ReplyHook } from "./fast-lane.js";
-import { runSlowLane } from "./slow-lane.js";
+// createRuntime: loads objects from the inob server, gives you one ObjectHandle per object, and
+// emits typed events. Your TypeScript owns the app logic (HP, quizzes, reactions, fallbacks).
+import type { Manifest } from "@inob/core";
+import { createRenderer, type RenderAdapter, type StageContext, type StageRect } from "@inob/adapters/render";
+import { buildVoiceChain, chainOf, type TtsChain } from "@inob/adapters/tts";
+import type { SttAdapter, VadAdapter, MotionEvent } from "./input-types.js";
+import { MotionPromptBuffer, describeMotion, type MotionBufferOptions } from "./motion-buffer.js";
+import { streamLlm, requestTts, fetchObjects, fetchObjectMeta, assetUrl, type ObjectLoadError, type PublicObjectSummary } from "@inob/proxy/client";
+import { Emitter, type RuntimeEventName, type RuntimeEvents } from "./events.js";
+import { systemClock, type Clock } from "./clock.js";
 import { SpeechArbiter } from "./speech-arbiter.js";
 import { HeadlessRenderer } from "./headless-renderer.js";
-import { htmlAudioSink, type AudioSink, type LlmTransport, type RuntimeTransports, type TtsFactory } from "./transports.js";
-import { findObjectsByTag } from "./object-loader.js";
+import { ObjectHandle } from "./object-handle.js";
+import { htmlAudioSink, type AudioSink, type LlmTransport, type ObjectSource, type RuntimeTransports, type TtsFactory } from "./transports.js";
 import type { FrameScheduler } from "./lip-sync.js";
-
 /** What a stage gives the runtime. `createStage` from @inob/adapters/render implements it. */
 export interface StageHost {
   context(): StageContext;
@@ -25,306 +20,319 @@ export interface StageHost {
   detachObject(id: string): void;
   setFrozen(frozen: boolean): void;
   onClick?(fn: (c: { objectId: string; x: number; y: number; pick: { hit: boolean; part: string | null } }) => void): () => void;
+  toPixels?(nx: number, ny: number): { x: number; y: number };
 }
-
+export interface Features {
+  /** false: no LLM requests; askAI() fails at once with ai_failed "ai_disabled". */
+  ai: boolean;
+  /** false: subtitles only, no audio and no /tts calls. */
+  tts: boolean;
+  /** false: attachMic() does nothing. */
+  mic: boolean;
+  /** false: reportMotion() does nothing and no motion context is attached. */
+  camera: boolean;
+}
+export const DEFAULT_FEATURES: Readonly<Features> = Object.freeze({ ai: true, tts: true, mic: true, camera: true });
 export interface RuntimeOptions {
-  /** Proxy base URL, e.g. http://127.0.0.1:8787. */
-  proxyUrl?: string;
-  /** Omit for a headless runtime (no drawing; reactions are still published). */
+  /** inob server base URL (default "/api": the Vite plugin on the same origin). */
+  serverUrl?: string;
+  /** Omit for a headless runtime (no drawing; events still fire). */
   stage?: StageHost;
+  features?: Partial<Features>;
+  /** Motion-to-prompt batching (window, cooldown, immediate vs next input). */
+  motion?: MotionBufferOptions;
   clock?: Clock;
   transports?: RuntimeTransports;
-  /** Pause when the tab is hidden (97.9). Default true in a browser. */
+  /** Pause when the tab is hidden (default true in a browser). */
   pauseOnHidden?: boolean;
-  /** Reading time for display-only sentences (text-only objects). Default 45 ms per char, 0.7–4 s. */
+  /** Reading time for sentences with no audio. Default 45 ms per character, 0.7–4 s. */
   textOnlyMs?: (sentence: string) => number;
   frames?: FrameScheduler;
 }
-
-export interface AddedObject { id: string; config: ObjectConfig; manifest: Manifest }
-
+export interface MicOptions {
+  /** Object the user is talking to (for the user_voice event). */
+  target?: string | (() => string | undefined | null);
+  vad?: VadAdapter;
+  /** Stop every object's speech when the VAD hears the user (default true when a VAD is given). */
+  bargeIn?: boolean;
+  /** Mute recognition while any object speaks, so it never hears itself (default true). */
+  muteWhileSpeaking?: boolean;
+  /** Wait this long after speech ends before listening again (default 350 ms; room echo). */
+  unmuteDelayMs?: number;
+}
+export interface LoadResult { loaded: ObjectHandle[]; failed: { id: string; error: string }[]; serverErrors: ObjectLoadError[] }
 export interface Runtime {
-  readonly bus: EventBus;
-  on<C extends Channel>(channel: C, fn: (m: ChannelMap[C]) => void): () => void;
-  /** Publish an event to one object, or "*" for all. `after` is reserved and dropped. */
-  publish(e: { name: string; target: string; payload?: Record<string, unknown>; source?: EventSource }): void;
-  /** Shortcut: a `text` event (typed chat) for one object, or "*" for all. */
-  say(text: string, target?: string): void;
-  addObject(folderUrl: string): Promise<string>;
-  /** Add from already-parsed data (in-memory objects, tests, generated sprites). */
-  addObjectFromData(d: { config: ObjectConfig | string; manifest: Manifest | string; baseUrl?: string; id?: string; persona?: string }): Promise<string>;
-  addObjectsByTag(indexUrl: string, tags: string[], opts?: { limit?: number }): Promise<{ loaded: string[]; failed: { folder: string; error: string }[] }>;
+  readonly features: Readonly<Features>;
+  /**
+   * Change feature switches live (settings toggles). ai off cancels replies being written;
+   * tts changes rebuild voices on the next line (tts off silences audio, subtitles continue);
+   * mic off stops attached mics; camera off drops pending motions. Emits "features".
+   */
+  setFeatures(patch: Partial<Features>): void;
+  readonly serverUrl: string;
+  /** Pending camera/pointer motions for the next AI request. */
+  readonly motions: MotionPromptBuffer;
+  on<K extends RuntimeEventName>(name: K, fn: (m: RuntimeEvents[K]) => void): () => void;
+  /** Objects the server found in /objects (not loaded yet). */
+  listAvailable(): Promise<PublicObjectSummary[]>;
+  /** Load every object in /objects. An empty /objects loads nothing, with no error. */
+  loadAllObjects(): Promise<LoadResult>;
+  addObject(id: string): Promise<ObjectHandle>;
+  addObjectsByTag(tags: string[]): Promise<LoadResult>;
   removeObject(id: string): Promise<void>;
-  getObject(id: string): ObjectInstance | undefined;
-  listObjects(): { id: string; name: string; tags: string[] }[];
-  onBeforeReply(fn: ReplyHook | null): void;
+  object(id: string): ObjectHandle | undefined;
+  objects(): ObjectHandle[];
+  /** Explicit multi-object messages. Nothing crosses between objects unless you call this. */
+  broadcast(name: string, payload?: unknown, opts?: { except?: string | string[]; to?: string[]; from?: string }): string[];
+  /** Report typed chat input (emits user_text). */
+  userText(text: string, objectId?: string | null): void;
+  /** Report a camera/pointer motion: hit-tests the objects, emits "motion", and queues it for the next prompt. */
+  reportMotion(m: MotionEvent): RuntimeEvents["motion"] | null;
+  /** Wire a speech-to-text adapter: user_voice events, echo-free muting, VAD barge-in. Returns stop(). */
+  attachMic(stt: SttAdapter, opts?: MicOptions): Promise<() => void>;
+  stopAllSpeech(): void;
   pause(): void;
   resume(): void;
   isPaused(): boolean;
-  /** Resolves when every object queue is empty and no lane is running (tests, scripted demos). */
+  /** Resolves when nothing is speaking or thinking (tests, scripted demos). */
   idle(): Promise<void>;
-  readonly stt: SttAdapter;
   dispose(): Promise<void>;
 }
-
 export function createRuntime(opts: RuntimeOptions = {}): Runtime {
   const clock = opts.clock ?? systemClock;
-  const proxyUrl = opts.proxyUrl ?? "http://127.0.0.1:8787";
-  const bus = new EventBus({ now: () => clock.now() });
-  const objects = new Map<string, ObjectInstance>();
-  const scheduler = new Scheduler(clock, (e) => bus.publish(e, { internal: true }));
+  const serverUrl = (opts.serverUrl ?? "/api").replace(/\/+$/, "");
+  const features: Features = { ...DEFAULT_FEATURES, ...opts.features };
+  const ev = new Emitter();
+  const emit = ev.emit.bind(ev) as Emitter["emit"];
   const t = opts.transports ?? {};
   const llm: LlmTransport = t.llm ?? ((url, body, signal) => streamLlm(url, body, signal));
-  const ttsFactory: TtsFactory = t.tts ?? ((voice, ctx) => buildVoiceChain(voice, { proxyTts: (b, signal) => requestTts(ctx.proxyUrl, b, signal) }));
+  const ttsFactory: TtsFactory = t.tts ?? ((voice, ctx) => buildVoiceChain(voice, {
+    serverTts: (req, signal) => requestTts(ctx.serverUrl, { objectId: ctx.objectId, text: req.text, voiceOverride: req.voiceOverride }, signal),
+  }));
+  const source: ObjectSource = t.objects ?? { list: (u) => fetchObjects(u), meta: (u, id) => fetchObjectMeta(u, id) };
   const audio: AudioSink = t.audio ?? htmlAudioSink();
-  const fetchFn = t.fetch ?? ((u: string) => fetch(u));
-  const keyword = new KeywordDecider();
-  const deciderFor = (inst: ObjectInstance): Decider => t.deciders?.[inst.config.decider] ?? keyword;
-  let stt: SttAdapter | undefined = t.stt;
-
+  const handles = new Map<string, ObjectHandle>();
+  const loading = new Map<string, Promise<ObjectHandle>>();
   const chains = new Map<string, TtsChain>();
-  const ttsFor = (inst: ObjectInstance): TtsChain => {
-    let c = chains.get(inst.id);
-    if (!c) { c = ttsFactory(inst.config.voice, { objectId: inst.id, proxyUrl }); chains.set(inst.id, c); }
+  const motions = new MotionPromptBuffer({ ...(opts.clock ? { clock: opts.clock } : {}), ...opts.motion });
+  const ttsFor = (id: string): TtsChain => {
+    let c = chains.get(id);
+    if (!c) {
+      const h = handles.get(id);
+      c = features.tts && h ? ttsFactory(h.config.voice, { objectId: id, serverUrl }) : chainOf([]);
+      chains.set(id, c);
+    }
     return c;
   };
   const textOnlyMs = opts.textOnlyMs ?? ((s: string) => Math.min(4000, Math.max(700, s.length * 45)));
   const arb = new SpeechArbiter({
-    ttsFor, bus, now: () => clock.now(),
+    ttsFor,
+    lipTarget: (id) => handles.get(id),
+    emit,
     textOnlyDelay: (s) => new Promise((res) => { const ms = textOnlyMs(s); if (ms <= 0) res(); else clock.setTimeout(res, ms); }),
     ...(opts.frames ? { frames: opts.frames } : {}),
   });
-
   let pausedReason: "app" | "hidden" | null = null;
-  const frozen = new Set<string>();
-  let replyHook: ReplyHook | undefined;
-  let running = 0;                       // active pumps + slow lanes (for idle())
-  let idleWaiters: (() => void)[] = [];
-  const checkIdle = () => {
-    if (running > 0) return;
-    for (const id of objects.keys()) if (bus.queued(id) && !frozen.has(id)) return;
-    const w = idleWaiters; idleWaiters = []; w.forEach((f) => f());
-  };
-  const track = <T>(p: Promise<T>): Promise<T> => { running++; return p.finally(() => { running--; checkIdle(); }); };
-
-  bus.onEnqueue = (id) => { void track(pump(id)); };
-
-  async function pump(id: string): Promise<void> {
-    const inst = objects.get(id);
-    if (!inst || inst.busy) return;
-    inst.busy = true;
-    try {
-      for (let e = bus.take(id); e; e = bus.take(id)) {
-        if (!objects.has(id)) break;
-        if (frozen.has(id) && e.name !== "resume") {                 // 97.4: hold while paused
-          const dropped = inst.held.push(e);
-          if (dropped) bus.emitChannel("error", { object_id: id, code: "W_HELD_DROPPED", message: `dropped held event ${dropped.name}` });
-          continue;
-        }
-        try { await processEvent(inst, e); } catch (err) {
-          bus.emitChannel("error", { object_id: id, code: "E_EVENT", message: `${e.name}: ${String(err)}` });
-        }
-        if (e.name === "pause") frozen.add(id);
-      }
-    } finally { inst.busy = false; }
+  async function load(id: string): Promise<ObjectHandle> {
+    const meta = await source.meta(serverUrl, id);
+    const resolve = (rel: string) => assetUrl(serverUrl, meta.id, rel);
+    const render = opts.stage ? createRenderer(meta.manifest.model_type) : new HeadlessRenderer();
+    await render.load(resolve(""), meta.manifest as Manifest, opts.stage ? { stage: opts.stage.context(), resolve } : { resolve });
+    const h = new ObjectHandle(meta.config, meta.manifest, meta.persona, render, {
+      serverUrl, emit, arb, llm, audio, clock, motions,
+      features: () => features,
+      assetUrl: resolve,
+    }, meta.id);
+    for (const rel of Object.values(meta.config.sounds ?? {})) audio.preload(resolve(rel));
+    handles.set(meta.id, h);
+    opts.stage?.attachObject(meta.id, render);
+    emit("objects", { change: "added", objectId: meta.id, name: h.name });
+    return h;
   }
-
-  const playSound = (inst: ObjectInstance, name: string) => {
-    const rel = inst.config.sounds?.[name];
-    if (rel) audio.play(inst.resolve(rel));
-  };
-
-  const speakLine = (inst: ObjectInstance, text: string, kind: "reply" | "bark") => {
-    if (!text.trim()) return;
-    const u = arb.newUtterance(inst.id, kind);
-    arb.speak(inst, toSpeech(text), sanitize(text).display, kind === "bark" ? "bark" : "user", u, true);
-  };
-
-  const slowDeps = () => ({
-    llm, proxyUrl, arb, bus, clock,
-    scene: (inst: ObjectInstance) => {
-      const others = [...objects.values()].filter((o) => o.id !== inst.id).map((o) => o.config.name);
-      return others.length ? `Also here: ${others.join(", ")}.` : "";
-    },
-    emitAiEvent: (inst: ObjectInstance, name: string) => bus.publish({ name, source: "ai", target: inst.id, payload: {}, ts: clock.now() }),
-  });
-
-  async function processEvent(inst: ObjectInstance, e: BusEvent): Promise<void> {
-    bus.emitChannel("event", e);
-    if (e.name === "text" || e.name === "voice") {
-      const text = String(e.payload["text"] ?? "");
-      inst.abort?.abort();                                          // new input cancels the slow lane (37.4)
-      arb.stopObject(inst.id);
-      const questions = (inst.config.decide ?? {}) as Record<string, Question>;
-      let decisions: Record<string, Decision> = {};
-      if (Object.keys(questions).length) {
-        try { decisions = await deciderFor(inst).decide(text, questions); } catch (err) {
-          bus.emitChannel("error", { object_id: inst.id, code: "E_DECIDER", message: String(err) });
-          decisions = await keyword.decide(text, questions);
-        }
-      }
-      bus.emitChannel("decision", { object_id: inst.id, decisions });
-      e = { ...e, payload: { ...e.payload, decisions, decide: decisionLabels(decisions) } };
-    }
-    const r = runFastLane(inst, e, { bus, scheduler, replyHook, playSound, now: () => clock.now() });
-    if (r.barkText) { speakLine(inst, r.barkText, "bark"); bus.emitChannel("tier", { object_id: inst.id, tier: "tier2" }); }
-    if (r.replied === "claimed") bus.emitChannel("tier", { object_id: inst.id, tier: "claimed" });
-    const text = String(e.payload["text"] ?? "");
-    if (r.replied === "selected") {
-      if (r.replyChoice.tier === "tier1") { speakLine(inst, r.tier1Text ?? "", "reply"); bus.emitChannel("tier", { object_id: inst.id, tier: "tier1" }); }
-      else if (r.replyChoice.tier === "tier3") { void track(runSlowLane(inst, text, r.askAi, slowDeps())); return; }
-      else {                                                          // 29.9: never silent
-        const fb = resolveFallback({ cfg: inst.config, decisions: (e.payload["decisions"] as Record<string, Decision>) ?? {}, askAi: r.askAi, rng: makeRng(hashSeed(inst.id, ++inst.seq)) });
-        speakLine(inst, fb.text, "reply");
-        bus.emitChannel("tier", { object_id: inst.id, tier: "fallback", source: fb.source });
+  async function loadMany(ids: string[], serverErrors: ObjectLoadError[]): Promise<LoadResult> {
+    const loaded: ObjectHandle[] = [];
+    const failed: { id: string; error: string }[] = [];
+    for (const id of ids) {
+      try { loaded.push(await rt.addObject(id)); } catch (e) {
+        const error = String((e as Error)?.message ?? e);
+        failed.push({ id, error });
+        emit("error", { objectId: id, code: "E_LOAD", message: error });
       }
     }
-    if (r.askAi) void track(runSlowLane(inst, "", r.askAi, slowDeps()));   // 29.7: still runs when claimed
+    for (const se of serverErrors) emit("error", { code: se.code, message: `objects/${se.folder}: ${se.message}` });
+    return { loaded, failed, serverErrors };
   }
-
-  async function finishAdd(id: string, config: ObjectConfig, manifest: Manifest, resolve: (rel: string) => string, personaText?: string): Promise<string> {
-    if (objects.has(id)) throw new Error(`object id "${id}" is already loaded`);
-    let persona = personaText ?? config.persona;
-    if (personaText === undefined && isPersonaPath(config.persona)) {
-      try { persona = await (await fetchFn(resolve(config.persona.trim()))).text(); } catch (err) {
-        bus.emitChannel("error", { object_id: id, code: "W_PERSONA", message: `could not load ${config.persona}: ${String(err)}` });
-      }
+  /** Which object a motion crossed: most path points inside its screen bounds; ties go to the last point. */
+  function hitTest(m: MotionEvent): string | null {
+    const toPx = opts.stage?.toPixels;
+    if (!toPx) return null;
+    const pts = [...(m.path ?? []), { x: m.x, y: m.y }].map((p) => toPx(p.x, p.y));
+    let best: string | null = null;
+    let bestScore = 0;
+    for (const [id, h] of handles) {
+      const b: StageRect | null = h.render.getScreenBounds();
+      if (!b) continue;
+      let score = 0;
+      pts.forEach((p, i) => { if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) score += i === pts.length - 1 ? 1.5 : 1; });
+      if (score > bestScore) { bestScore = score; best = id; }
     }
-    const render = opts.stage ? createRenderer(manifest.model_type) : new HeadlessRenderer();
-    const loadOpts = opts.stage ? { stage: opts.stage.context(), resolve } : { resolve };
-    await render.load(resolve(""), manifest, loadOpts);
-    const inst = makeInstance(id, config, manifest, persona, render, resolve);
-    for (const rel of Object.values(config.sounds ?? {})) audio.preload(resolve(rel));          // 36.5
-    objects.set(id, inst);
-    bus.register(id);
-    opts.stage?.attachObject(id, render);
-    for (const [name, ms] of Object.entries(inst.intervals)) scheduler.setTimer(id, name, ms);
-    if (pausedReason) { frozen.add(id); scheduler.pause(); }
-    bus.emitChannel("objects", { change: "added", object_id: id, name: config.name, tags: config.tags ?? [] });
-    bus.publish({ name: "spawn", source: "app", target: id, payload: {}, ts: clock.now() });
-    return id;
+    return best;
   }
-
-  const folderName = (base: string) => decodeURIComponent(base.replace(/\/+$/, "").split("/").pop() ?? "object");
-
-  const rt: Runtime = {
-    bus,
-    on: (c, fn) => bus.on(c, fn),
-    publish: (e) => bus.publish({ name: e.name, target: e.target, payload: e.payload ?? {}, source: e.source ?? "app", ts: clock.now() }),
-    say: (text, target) => {
-      const to = target ?? [...objects.keys()][0];
-      if (!to) { bus.emitChannel("error", { code: "W_NO_OBJECT", message: "say(): no object loaded" }); return; }
-      bus.publish({ name: "text", source: "text", target: to, payload: { text }, ts: clock.now() });
-    },
-
-    async addObject(folderUrl) {
-      const base = folderUrl.endsWith("/") ? folderUrl : folderUrl + "/";
-      const get = async (rel: string) => {
-        const res = await fetchFn(new URL(rel, base).href);
-        if (!res.ok) throw new Error(`${base}${rel}: HTTP ${res.status}`);
-        return res.text();
-      };
-      const [yamlText, manText] = await Promise.all([get("object.yaml"), get("manifest.json")]);
-      const cfg = parseObjectYaml(yamlText);
-      const man = parseManifest(manText);
-      const errs = [
-        ...(cfg.ok ? [] : cfg.errors.map((i) => `object.yaml:${i.line ?? 0} ${i.path} ${i.message}`)),
-        ...(man.ok ? [] : man.errors.map((i) => `manifest.json ${i.path} ${i.message}`)),
-      ];
-      if (!cfg.ok || !man.ok) throw new Error(`${base}\n${errs.join("\n")}`);
-      return finishAdd(defaultObjectId(cfg.value, folderName(base)), cfg.value, man.value, (rel) => new URL(rel, base).href);
-    },
-
-    async addObjectFromData(d) {
-      const cfg = typeof d.config === "string" ? parseObjectYaml(d.config) : { ok: true as const, value: d.config, warnings: [] };
-      const man = typeof d.manifest === "string" ? parseManifest(d.manifest) : { ok: true as const, value: d.manifest, warnings: [] };
-      if (!cfg.ok) throw new Error(cfg.errors.map((i) => `object.yaml:${i.line ?? 0} ${i.path} ${i.message}`).join("\n"));
-      if (!man.ok) throw new Error(man.errors.map((i) => `manifest.json ${i.path} ${i.message}`).join("\n"));
-      const base = d.baseUrl ?? "memory:/";
-      const id = d.id ?? cfg.value.id ?? man.value.object_id;
-      return finishAdd(id, cfg.value, man.value, (rel) => (base.startsWith("memory:") ? rel : new URL(rel, base).href), d.persona);
-    },
-
-    async addObjectsByTag(indexUrl, tags, o = {}) {
-      const found = await findObjectsByTag(indexUrl, tags, { ...o, fetch: fetchFn });
-      const loaded: string[] = [];
-      const failed: { folder: string; error: string }[] = [];
-      for (const f of found) {
-        try { loaded.push(await rt.addObject(f.folderUrl)); } catch (err) {         // 73.5: keep loading the rest
-          failed.push({ folder: f.folderUrl, error: String(err) });
-          bus.emitChannel("error", { code: "E_LOAD", message: `${f.folderUrl}: ${String(err)}` });
-        }
-      }
-      return { loaded, failed };
-    },
-
-    async removeObject(id) {
-      const inst = objects.get(id);
-      if (!inst) return;
-      scheduler.cancelObject(id);
-      inst.abort?.abort();
-      arb.stopObject(id);
-      opts.stage?.detachObject(id);
-      inst.render.dispose();
-      bus.unregister(id);
-      objects.delete(id);
-      frozen.delete(id);
-      chains.delete(id);
-      bus.emitChannel("objects", { change: "removed", object_id: id, name: inst.config.name, tags: inst.config.tags ?? [] });
-      checkIdle();
-    },
-
-    getObject: (id) => objects.get(id),
-    listObjects: () => [...objects.values()].map((i) => ({ id: i.id, name: i.config.name, tags: i.config.tags ?? [] })),
-    onBeforeReply(fn) { replyHook = fn ?? undefined; },
-    pause() { doPause("app"); },
-    resume() { doResume("app"); },
-    isPaused: () => pausedReason !== null,
-    idle: () => new Promise<void>((res) => { idleWaiters.push(res); checkIdle(); }),
-    get stt() { return (stt ??= new WebSpeechStt()); },
-    async dispose() {
-      for (const id of [...objects.keys()]) await rt.removeObject(id);
-      audio.dispose?.();
-      unClick?.();
-      if (onVisibility) globalThis.document?.removeEventListener("visibilitychange", onVisibility);
-    },
-  };
-
-  function doPause(reason: "app" | "hidden"): void {
-    if (pausedReason) return;                                         // 97.7 idempotent
-    pausedReason = reason;
-    for (const id of objects.keys()) bus.publish({ name: "pause", source: "app", target: id, payload: { reason }, ts: clock.now() });
-    scheduler.pause();
-    arb.pause();
-    opts.stage?.setFrozen(true);
-    bus.emitChannel("lifecycle", { state: "paused", reason });
-  }
-  function doResume(reason: "app" | "hidden"): void {
-    if (!pausedReason) return;
-    if (reason === "hidden" && pausedReason !== "hidden") return;       // only undo a hidden pause
-    pausedReason = null;
-    opts.stage?.setFrozen(false);
-    arb.resume();
-    scheduler.resume();
-    for (const inst of objects.values()) {
-      frozen.delete(inst.id);
-      bus.requeueFront(inst.id, [{ name: "resume", source: "app", target: inst.id, payload: { reason }, ts: clock.now() }, ...inst.held.drainAll()]);
-      void track(pump(inst.id));
-    }
-    bus.emitChannel("lifecycle", { state: "running", reason });
-  }
-
-  // Stage clicks -> click / part_click events (40.6).
-  const unClick = opts.stage?.onClick?.((c) => {
-    bus.publish({ name: "click", source: "pointer", target: c.objectId, payload: { x: c.x, y: c.y, part: c.pick.part }, ts: clock.now() });
-    if (c.pick.part) bus.publish({ name: "part_click", source: "pointer", target: c.objectId, payload: { part: c.pick.part, x: c.x, y: c.y }, ts: clock.now() });
-  });
-
+  const unClick = opts.stage?.onClick?.((c) => emit("click", { objectId: c.objectId, part: c.pick.part, x: c.x, y: c.y }));
   let onVisibility: (() => void) | null = null;
   const doc = globalThis.document;
   if (doc && (opts.pauseOnHidden ?? true)) {
     onVisibility = () => { if (doc.visibilityState === "hidden") doPause("hidden"); else doResume("hidden"); };
     doc.addEventListener("visibilitychange", onVisibility);
   }
+  function doPause(reason: "app" | "hidden"): void {
+    if (pausedReason) return;
+    pausedReason = reason;
+    arb.pause();
+    audio.pause?.();
+    opts.stage?.setFrozen(true);
+    emit("lifecycle", { state: "paused", reason });
+  }
+  function doResume(reason: "app" | "hidden"): void {
+    if (!pausedReason) return;
+    if (reason === "hidden" && pausedReason !== "hidden") return;      // only undo a hidden pause
+    pausedReason = null;
+    opts.stage?.setFrozen(false);
+    audio.resume?.();
+    arb.resume();
+    emit("lifecycle", { state: "running", reason });
+  }
+  const mics = new Set<() => void>();
+  const FEATURE_KEYS = ["ai", "tts", "mic", "camera"] as const;
+  const rt: Runtime = {
+    get features() { return features; },
+    setFeatures(patch) {
+      const prev = { ...features };
+      for (const k of FEATURE_KEYS) if (typeof patch[k] === "boolean") features[k] = patch[k];
+      if (FEATURE_KEYS.every((k) => prev[k] === features[k])) return;
+      if (prev.tts !== features.tts) {
+        // Stop audio from the old chains; the next sentence builds a chain with the new setting.
+        for (const c of chains.values()) c.stop();
+        chains.clear();
+      }
+      if (prev.ai && !features.ai) for (const h of handles.values()) h.cancelAI();
+      if (prev.mic && !features.mic) for (const stop of [...mics]) stop();
+      if (prev.camera && !features.camera) motions.clear();
+      emit("features", Object.freeze({ ...features }));
+    },
+    serverUrl,
+    motions,
+    on: (name, fn) => ev.on(name, fn),
+    async listAvailable() { return (await source.list(serverUrl)).objects; },
+    async loadAllObjects() {
+      const list = await source.list(serverUrl);
+      return loadMany(list.objects.map((o) => o.id), list.errors);
+    },
+    async addObjectsByTag(tags) {
+      const list = await source.list(serverUrl);
+      return loadMany(list.objects.filter((o) => tags.every((tag) => o.tags.includes(tag))).map((o) => o.id), []);
+    },
+    addObject(id) {
+      const have = handles.get(id);
+      if (have) return Promise.resolve(have);
+      let p = loading.get(id);
+      if (!p) {
+        p = load(id).finally(() => loading.delete(id));
+        loading.set(id, p);
+      }
+      return p;
+    },
+    async removeObject(id) {
+      const h = handles.get(id);
+      if (!h) return;
+      h.stopSpeaking();
+      opts.stage?.detachObject(id);
+      h.render.dispose();
+      handles.delete(id);
+      chains.get(id)?.stop();
+      chains.delete(id);
+      emit("objects", { change: "removed", objectId: id, name: h.name });
+    },
+    object: (id) => handles.get(id),
+    objects: () => [...handles.values()],
+    broadcast(name, payload, o = {}) {
+      const except = new Set(Array.isArray(o.except) ? o.except : o.except ? [o.except] : []);
+      const targets = (o.to ?? [...handles.keys()]).filter((id) => handles.has(id) && !except.has(id));
+      for (const id of targets) handles.get(id)!.deliver(name, payload, o.from ?? null);
+      emit("message", { name, payload, targets, from: o.from ?? null });
+      return targets;
+    },
+    userText(text, objectId = null) { emit("user_text", { text, objectId }); },
+    reportMotion(m) {
+      if (!features.camera) return null;
+      const objectId = hitTest(m);
+      const h = objectId ? handles.get(objectId) : undefined;
+      const targeted = { ...m, ...(objectId ? { targetId: objectId } : {}), ...(h ? { targetName: h.name } : {}) };
+      motions.record(targeted);
+      const msg = { objectId, gesture: m.gesture, summary: describeMotion(targeted), motion: m };
+      emit("motion", msg);
+      return msg;
+    },
+    async attachMic(stt, o = {}) {
+      if (!features.mic) {
+        emit("error", { code: "mic_disabled", message: "the microphone is turned off (features.mic = false)" });
+        return () => {};
+      }
+      const pick = () => (typeof o.target === "function" ? o.target() ?? null : o.target ?? null);
+      const offs: (() => void)[] = [];
+      offs.push(stt.onFinal((text) => emit("user_voice", { text, objectId: pick() })));
+      offs.push(stt.onPartial((text) => emit("user_voice_partial", { text })));
+      offs.push(stt.onError((e) => emit("error", { code: `stt_${e.code}`, message: e.message })));
+      if (o.muteWhileSpeaking ?? true) {
+        let unmute: unknown = null;
+        offs.push(ev.on("speech_start", () => {
+          if (unmute !== null) { clock.clearTimeout(unmute); unmute = null; }
+          stt.setMuted?.(true);
+        }));
+        offs.push(ev.on("speech_end", () => {
+          if (unmute !== null) clock.clearTimeout(unmute);
+          unmute = clock.setTimeout(() => { unmute = null; if (!arb.isSpeaking()) stt.setMuted?.(false); }, o.unmuteDelayMs ?? 350);
+        }));
+      }
+      if (o.vad) {
+        offs.push(o.vad.onSpeechStart(() => {
+          if (o.bargeIn ?? true) {
+            for (const h of handles.values()) if (h.isSpeaking) h.stopSpeaking();
+            arb.stopAll();
+          }
+          emit("user_speaking", { objectId: pick() });
+        }));
+      }
+      try {
+        if (o.vad && !(stt as { name?: string }).name?.startsWith("whisper")) await o.vad.start();
+        await stt.start();
+      } catch (e) {
+        offs.forEach((f) => f());
+        throw e;
+      }
+      const stop = () => { stt.stop(); o.vad?.stop(); offs.forEach((f) => f()); mics.delete(stop); };
+      mics.add(stop);
+      return stop;
+    },
+    stopAllSpeech() { for (const h of handles.values()) h.stopSpeaking(); arb.stopAll(); },
+    pause() { doPause("app"); },
+    resume() { doResume("app"); },
+    isPaused: () => pausedReason !== null,
+    idle: () => new Promise<void>((res) => {
+      const check = () => {
+        const busy = arb.isSpeaking() || [...handles.values()].some((h) => h.isThinking);
+        if (!busy) res(); else globalThis.setTimeout(check, 5);
+      };
+      check();
+    }),
+    async dispose() {
+      for (const stop of [...mics]) stop();
+      for (const id of [...handles.keys()]) await rt.removeObject(id);
+      motions.clear();
+      audio.dispose?.();
+      unClick?.();
+      if (onVisibility) globalThis.document?.removeEventListener("visibilitychange", onVisibility);
+    },
+  };
   return rt;
 }

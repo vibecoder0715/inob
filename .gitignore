@@ -1,7 +1,5 @@
 node_modules/
 dist/
-.env
-.env.*.local
 *.tsbuildinfo
 .vite/
 .cache/
@@ -9,3 +7,21 @@ dist/
 coverage/
 .aws-sam/
 project-*/dist/
+dr-bonez/dist/
+slash-it-out/dist/
+test-results/
+playwright-report/
+# MediaPipe wasm + model files and Poly Haven Blender caches are downloaded at dev/build time, not committed.
+slash-it-out/public/mediapipe/
+slash-it-out/blender/cache/
+# Your objects (models, keys in object.yaml, voice clips) stay on your machine.
+# Only the blueprint skeleton/objects/sample/sample.yaml is committed.
+/skeleton/objects/*
+!/skeleton/objects/sample/
+/skeleton/objects/sample/*
+!/skeleton/objects/sample/sample.yaml
+# Never commit secrets by accident, even though inob itself needs no .env.
+.env
+.env.*
+# Blender build script bytecode
+__pycache__/

@@ -1,12 +1,18 @@
 // GLB scanning with @gltf-transform/core (Requirement 13). No three.js, no browser.
 import { WebIO, Logger, type Document } from "@gltf-transform/core";
+import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
+import { MeshoptDecoder } from "meshoptimizer";
 import type { ManifestAction, ManifestMouth, ManifestPart, MouthShape } from "@inob/core";
 import type { ModelScan } from "./manifest-core.js";
 
 const MOUTH: readonly MouthShape[] = ["aa", "ih", "ou"];
 
 export async function readGltfDocument(bytes: Uint8Array): Promise<Document> {
-  const io = new WebIO().setLogger(new Logger(Logger.Verbosity.ERROR));
+  // Standard extensions (WebP textures, quantized and meshopt-compressed geometry) read like any GLB.
+  await MeshoptDecoder.ready;
+  const io = new WebIO().setLogger(new Logger(Logger.Verbosity.ERROR))
+    .registerExtensions(ALL_EXTENSIONS)
+    .registerDependencies({ "meshopt.decoder": MeshoptDecoder });
   return io.readBinary(bytes);
 }
 

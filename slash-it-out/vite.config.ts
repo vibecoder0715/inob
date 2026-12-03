@@ -1,0 +1,50 @@
+import { cpSync, existsSync, readFileSync } from "node:fs";
+import { join, normalize } from "node:path";
+import { createRequire } from "node:module";
+import { defineConfig, type Plugin } from "vite";
+import { inobServerPlugin } from "@inob/proxy/vite";
+
+/**
+ * objects/ lives inside the Vite root, so keep Vite's static server away from it: object files
+ * (object.yaml may hold keys) are only ever served by the inob server under /api, folder-isolated.
+ */
+function keepObjectsPrivate(): Plugin {
+  const deny = (url = "") => /^\/objects(\/|$)/.test(url.split("?")[0] ?? "");
+  return {
+    name: "slash-it-out:objects-private",
+    configureServer(s) { s.middlewares.use((req, res, next) => (deny(req.url) ? (res.statusCode = 404, res.end()) : next())); },
+    configurePreviewServer(s) { s.middlewares.use((req, res, next) => (deny(req.url) ? (res.statusCode = 404, res.end()) : next())); },
+  };
+}
+
+/** Self-host the MediaPipe wasm runtime at /mediapipe/wasm (dev: served from node_modules; build: copied). */
+function mediapipeWasm(): Plugin {
+  const dir = () => join(createRequire(import.meta.url).resolve("@mediapipe/tasks-vision"), "..", "wasm");
+  const serve = (req: { url?: string | undefined }, res: { statusCode: number; setHeader(k: string, v: string): void; end(b?: unknown): void }, next: () => void) => {
+    const url = (req.url ?? "").split("?")[0] ?? "";
+    if (!url.startsWith("/mediapipe/wasm/")) return next();
+    const name = normalize(url.slice("/mediapipe/wasm/".length));
+    if (name.includes("..") || /[\\/]/.test(name)) { res.statusCode = 404; res.end(); return; }
+    const file = join(dir(), name);
+    if (!existsSync(file)) { res.statusCode = 404; res.end(); return; }
+    res.setHeader("Content-Type", name.endsWith(".wasm") ? "application/wasm" : "text/javascript");
+    res.end(readFileSync(file));
+  };
+  let outDir = "dist";
+  return {
+    name: "slash-it-out:mediapipe-wasm",
+    configResolved(c) { outDir = c.build.outDir; },
+    configureServer(s) { s.middlewares.use(serve); },
+    writeBundle() { cpSync(dir(), join(import.meta.dirname, outDir, "mediapipe", "wasm"), { recursive: true }); },
+  };
+}
+
+export default defineConfig({
+  root: import.meta.dirname,
+  plugins: [keepObjectsPrivate(), mediapipeWasm(), inobServerPlugin({ objectsDir: "./objects" })],
+  server: { port: 5182 },
+  preview: { port: 4182 },
+  build: { target: "es2022", outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 2000 },
+  esbuild: { target: "es2022" },
+  optimizeDeps: { esbuildOptions: { target: "es2022" }, exclude: ["@mediapipe/tasks-vision"] },
+});

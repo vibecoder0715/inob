@@ -1,7 +1,7 @@
 // Quiz rounds: seeded questions, speech-paced flow, direct grading in TypeScript, and AI grading
 // (validated [event:answer_correct|answer_wrong] tags) only for unclear typed or spoken answers.
 import type { Clock, ObjectHandle, Runtime } from "@inob/runtime";
-import { LINES, PARTS, anatomyKnowledge, type AnatomyPartId, type QuizQuestion } from "./bone-catalog.ts";
+import { LINES, PARTS, anatomyKnowledge, labelOf, type AnatomyPartId, type QuizQuestion } from "./bone-catalog.ts";
 import { currentQuestion, type AnatomyEffect, type AnatomyStore } from "./anatomy-store.ts";
 import { findParts, gradeAnswer } from "./offline-matcher.ts";
 
@@ -27,6 +27,13 @@ export interface QuizDeps {
 export interface QuizController {
   start(seed: number): void;
   stop(): void;
+  /** Ask the current question again, word for word. False when there is no open question. */
+  repeat(): boolean;
+  /**
+   * Swap the current question: he reveals the answer with its explanation (nothing is graded, no
+   * marks are lost, the round keeps its length), then asks a fresh one. False when not possible now.
+   */
+  change(seed: number): boolean;
   /** A part clicked on the model or picked in the directory. Returns true when it was taken as an answer. */
   answerPart(part: AnatomyPartId): boolean;
   /** Typed or spoken answer. Returns true when the quiz handled it. */
@@ -80,6 +87,16 @@ export function createQuizController(d: QuizDeps): QuizController {
     busy = false;
     if (r === round) d.store.dispatch({ type: "QUIZ_ASK_NEXT" });
   };
+  /** The student swapped the question: show and explain the answer, then move on. Nothing is graded. */
+  const changed = async (reveal: QuizQuestion, r: number) => {
+    busy = true;
+    status();
+    d.obj.play("Nod");
+    d.showAnswer?.(reveal.expectedPart);
+    await say(LINES.quizChange(labelOf(reveal.expectedPart), reveal.offlineTip), "Quiz");
+    if (r !== round) return;
+    await next(r);
+  };
   /** Resolves when this object stops speaking (capped). */
   const speechDone = (): Promise<void> => capped(new Promise<void>((res) => {
     if (!d.obj.isSpeaking) { res(); return; }
@@ -95,6 +112,8 @@ export function createQuizController(d: QuizDeps): QuizController {
     switch (e.type) {
       case "quiz_question": { const intro = pendingIntro; pendingIntro = undefined; await ask(e.question, e.number, r, intro); break; }
       case "quiz_result": await result(e.correct, e.expectedPart, e.question, e.via, r); break;
+      case "quiz_changed": await changed(e.reveal, r); break;
+      case "quiz_change_denied": await say(LINES.quizNoFresh, "Quiz"); break;
       case "quiz_done":
         d.onStatus?.("");
         d.obj.play(e.score >= 4 ? "Dab" : "Cheer");
@@ -130,6 +149,22 @@ export function createQuizController(d: QuizDeps): QuizController {
       // cut off a question or an AI grade mid-sentence; the "quiz stopped" line interrupts the rest
       if (d.store.state.quiz.active) d.obj.cancelAI();
       d.store.dispatch({ type: "QUIZ_STOP" });
+    },
+    repeat() {
+      const s = d.store.state;
+      const q = currentQuestion(s);
+      if (!s.quiz.active || !s.quiz.awaiting || busy || !q) return false;
+      d.obj.cancelAI();
+      status();
+      void say(`Question ${s.quiz.index + 1}. ${q.prompt}`, "Quiz");     // the same words again; cuts off whatever he is saying
+      return true;
+    },
+    change(seed) {
+      const s = d.store.state;
+      if (!s.quiz.active || !s.quiz.awaiting || busy) return false;
+      d.obj.cancelAI();
+      d.store.dispatch({ type: "QUIZ_CHANGE", seed });
+      return true;
     },
     answerPart(part) {
       const q = d.store.state.quiz;

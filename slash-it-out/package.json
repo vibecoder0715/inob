@@ -1,0 +1,37 @@
+{
+  "name": "slash-it-out",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Slash It Out!: a 3-stage sword, body-dodge, and tame-or-slay action game. Built on the inob skeleton.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "make:sounds": "node scripts/make-sounds.ts",
+    "voice:server": "powershell -ExecutionPolicy Bypass -File scripts/start-gpt-sovits.ps1",
+    "scan": "inob-scan objects",
+    "validate:assets": "inob-validate objects",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource/cinzel": "^5.3.0",
+    "@fontsource/cinzel-decorative": "^5.3.0",
+    "@fontsource/metal-mania": "^5.3.0",
+    "@fontsource/orbitron": "^5.3.0",
+    "@fontsource/rajdhani": "^5.3.0",
+    "@fontsource/skranji": "^5.3.0",
+    "@inob/adapters": "0.1.0",
+    "@inob/core": "0.1.0",
+    "@inob/proxy": "0.1.0",
+    "@inob/runtime": "0.1.0",
+    "@inob/scan": "0.1.0",
+    "@inob/tools": "0.1.0",
+    "@mediapipe/tasks-vision": "^1.2.3"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4"
+  }
+}

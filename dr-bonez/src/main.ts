@@ -19,6 +19,9 @@ import { createMotionDirector, type MoveId } from "./motion-director.ts";
 const params = new URLSearchParams(location.search);
 const seedParam = Number.parseInt(params.get("seed") ?? "", 10);
 const randomSeed = (): number => crypto.getRandomValues(new Uint32Array(1))[0]!;
+/** Seed for picking a replacement question (fixed by ?seed= so tests can repeat it). */
+let changes = 0;
+const changeSeed = (): number => (Number.isFinite(seedParam) ? seedParam + 101 * ++changes : randomSeed());
 const storage = (() => { try { return globalThis.localStorage; } catch { return null; } })();
 const prefersReduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
 
@@ -46,6 +49,8 @@ async function main(): Promise<void> {
     onResetBody: () => store.dispatch({ type: "RESET_BODY" }),
     onQuizStart: () => { later.activity?.(); quiz?.start(Number.isFinite(seedParam) ? seedParam : randomSeed()); },
     onQuizStop: () => quiz?.stop(),
+    onQuizRepeat: () => { later.activity?.(); quiz?.repeat(); },
+    onQuizChange: () => { later.activity?.(); quiz?.change(changeSeed()); },
     onSend: (t) => later.send?.(t),
     onMic: (on) => later.mic?.(on),
     onSettings: (s) => later.settings?.(s),
@@ -57,7 +62,7 @@ async function main(): Promise<void> {
 
   const reduced = () => ui.settings.reducedMotion || !!prefersReduced?.matches;
   let quiz: ReturnType<typeof createQuizController> | null = null;
-  // His only voice is the cloned GPT-SoVITS one (never a robotic browser voice); lines show as text while it renders.
+  // Primary voice: cloned GPT-SoVITS when local GPU server is running, falling back to browser WebSpeechTts.
   const voice = createBonezVoice("/api", OBJECT_ID);
   const scene = await bootScene(ui.stageHost, { features: { ai: settings.ai, tts: settings.tts, mic: true, camera: false }, reducedMotion: reduced, transports: { tts: voice.tts } });
   const { rt, obj } = scene;
@@ -170,6 +175,8 @@ async function main(): Promise<void> {
       case "layer": store.dispatch({ type: "SET_LAYER_MODE", mode: i.mode }); setSource("Fact"); void obj.say(offlineReply(i)); break;
       case "quiz_start": quiz!.start(Number.isFinite(seedParam) ? seedParam : randomSeed()); break;
       case "quiz_stop": quiz!.stop(); break;
+      case "quiz_repeat": quiz!.repeat(); break;
+      case "quiz_change": quiz!.change(changeSeed()); break;
       case "hush": later.interrupt!(true); break;
       case "reset_body": store.dispatch({ type: "RESET_BODY" }); break;
       case "detach": if (!store.state.detached.includes(i.part)) store.dispatch({ type: "DETACH_PART", part: i.part }); break;
@@ -180,9 +187,9 @@ async function main(): Promise<void> {
     ui.addTranscript(via, text);
     rt.userText(text, obj.id);
     director.noteActivity();
-    const intent = classifyUserInput(text);
-    // "stop" always wins, even mid-quiz, so the student can end it at any point
-    if (intent.kind === "hush" || intent.kind === "quiz_stop") { runCommand(intent); return; }
+    const intent = classifyUserInput(text, { quiz: store.state.quiz.active });
+    // "stop", "repeat the question" and "change the question" always win, even mid-quiz, so they are never graded as answers
+    if (intent.kind === "hush" || intent.kind === "quiz_stop" || intent.kind === "quiz_repeat" || intent.kind === "quiz_change") { runCommand(intent); return; }
     if (await quiz!.answerText(text)) return;
     if (isCommand(intent)) { runCommand(intent); return; }
     if (intent.kind === "medical" || !rt.features.ai || !obj.hasAI) { speakOffline(intent, rt.features.ai ? "Fact" : "Offline Fact"); return; }

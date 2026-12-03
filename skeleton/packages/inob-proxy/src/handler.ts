@@ -1,141 +1,177 @@
-// Shared route handler (Requirement 57). Used by the dev server (and a Lambda/edge entry later).
-// Logs route, status, provider, and duration only: never message text or key values (58.8, 60.7).
+// Shared route handler (framework-free). Mounted by the Vite plugin, the standalone Node server,
+// or any other host. Logs route, status, object, provider, and duration only: never keys or text.
+//   GET  /health
+//   GET  /objects                    -> public list of loaded objects
+//   GET  /objects/:id/meta           -> sanitized config + manifest + persona
+//   GET  /objects/:id/files/<path>   -> model / sprite / .vrma / sound inside that object's folder
+//   POST /llm   { objectId, messages, max_tokens?, brainOverride? }  -> SSE
+//   POST /tts   { objectId, text, voiceOverride? }                    -> audio bytes
+import { effectiveAi } from "@inob/core";
 import { sseEncode, defaultFetch, type FetchLike } from "@inob/adapters/llm";
-import { LlmBody, TtsBody, MAX_MESSAGE_CHARS, type TtsBodyT } from "./schema.js";
-import { makeKeyStore, type Env } from "./keys.js";
-import { MemoryRateStore, checkLimits, type RateStore } from "./rate-limiter.js";
-import { corsHeaders, originAllowed } from "./cors.js";
+import { LlmBody, TtsBody, MAX_MESSAGE_CHARS, MAX_BODY_BYTES } from "./schema.js";
+import { MemoryRateStore, checkLimits, DEFAULT_LIMITS, type RateStore, type Limits } from "./rate-limiter.js";
+import { corsHeaders, originAllowed, type CorsOptions } from "./cors.js";
 import { runBrainChain } from "./brain-chain.js";
-
-export const PROXY_VERSION = "0.1.0";
-export const UPSTREAM_TIMEOUT_MS = 30_000;
-
-export interface ProxyRequest { method: string; path: string; headers: Record<string, string | undefined>; body: Uint8Array; ip: string }
+import { synthesize, TtsError } from "./tts-upstream.js";
+import { VoiceRefError, type ObjectRegistry } from "./object-registry.js";
+import type { ObjectsListResponse } from "./types.js";
+export const SERVER_VERSION = "0.2.0";
+/** Whole-request cap (cold model load + generation). */
+export const UPSTREAM_TIMEOUT_MS = 300_000;
+export interface ProxyRequest {
+  method: string;
+  path: string;
+  headers: Record<string, string | undefined>;
+  body: Uint8Array;
+  ip: string;
+  /** Aborted when the client goes away (stops the upstream LLM). */
+  signal?: AbortSignal;
+}
 export interface ProxyResponse {
   status: number;
   headers: Record<string, string>;
   body?: string;
   bytes?: Uint8Array;
+  /** Stream this file from disk (already verified to be inside an object folder). */
+  file?: string;
   sse?: AsyncIterable<string>;
 }
-
-export interface HandlerOptions {
-  env: Env;
-  hosted?: boolean;
-  store?: RateStore;
+export interface HandlerOptions extends CorsOptions {
+  registry: ObjectRegistry;
   fetch?: FetchLike;
   now?: () => number;
   log?: (line: string) => void;
+  limits?: Limits;
+  store?: RateStore;
 }
-
 export type Handler = (req: ProxyRequest) => Promise<ProxyResponse>;
-
+export const MIME: Record<string, string> = {
+  glb: "model/gltf-binary", vrm: "model/gltf-binary", vrma: "model/gltf-binary", gltf: "model/gltf+json", bin: "application/octet-stream",
+  json: "application/json", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", ktx2: "image/ktx2",
+  wav: "audio/wav", mp3: "audio/mpeg", ogg: "audio/ogg",
+};
+export const mimeOf = (p: string): string => MIME[p.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
 export function createHandler(opts: HandlerOptions): Handler {
-  const env = opts.env;
-  const hosted = opts.hosted ?? env["INOB_HOSTED"] === "true";
-  const store = opts.store ?? new MemoryRateStore(opts.now);
-  const fetchFn = opts.fetch ?? defaultFetch;
+  const { registry } = opts;
   const now = opts.now ?? (() => Date.now());
+  const store = opts.store ?? new MemoryRateStore(now);
+  const fetchFn = opts.fetch ?? defaultFetch;
   const log = opts.log ?? ((l: string) => console.log(l));
-  const keys = makeKeyStore(env);
   const cooldown = new Map<string, number>();
-
-  const cors = (origin: string) => corsHeaders(origin, env, hosted);
+  const cors = (origin: string) => corsHeaders(origin, opts);
   const json = (status: number, data: unknown, origin: string): ProxyResponse => ({
-    status, headers: { "content-type": "application/json", ...cors(origin) }, body: JSON.stringify(data),
+    status, headers: { "content-type": "application/json", "cache-control": "no-store", ...cors(origin) }, body: JSON.stringify(data),
   });
-
   return async function handle(req: ProxyRequest): Promise<ProxyResponse> {
     const t0 = now();
     const origin = req.headers["origin"] ?? "";
-    const done = (r: ProxyResponse, provider = "-") => {
-      log(`[inob-proxy] ${req.method} ${req.path} ${r.status} ${provider} ${now() - t0}ms ip=${hashIp(req.ip)}`);
+    let tag = "-";
+    const done = (r: ProxyResponse) => {
+      if (!req.path.includes("/files/") || r.status !== 200) log(`[inob] ${req.method} ${req.path.split("/files/")[0]}${req.path.includes("/files/") ? "/files/…" : ""} ${r.status} ${tag} ${now() - t0}ms`);
       return r;
     };
     if (req.method === "OPTIONS") return done({ status: 204, headers: cors(origin) });
-    if (req.path === "/health" && req.method === "GET") {                       // 57.5: zero key values
-      return done(json(200, { ok: true, version: PROXY_VERSION, hosted, providers_configured: keys.configured().length }, origin));
+    if (origin && !originAllowed(origin, opts)) return done(json(403, { code: "forbidden_origin", message: `origin ${origin} is not allowed` }, origin));
+    const parts = req.path.split("/").filter(Boolean);
+    if (req.method === "GET") {
+      if (req.path === "/health") return done(json(200, { ok: true, version: SERVER_VERSION, objects: registry.listPublicObjects().length }, origin));
+      if (parts[0] === "objects" && parts.length === 1) {
+        const body: ObjectsListResponse = { objects: registry.listPublicObjects(), errors: registry.errors() };
+        return done(json(200, body, origin));
+      }
+      if (parts[0] === "objects" && parts.length === 3 && parts[2] === "meta") {
+        const id = decodeURIComponent(parts[1]!);
+        tag = id;
+        const meta = registry.getPublicObject(id);
+        return done(meta ? json(200, meta, origin) : json(404, { code: "unknown_object", message: `no object "${id}" in ${registry.objectsDir}` }, origin));
+      }
+      if (parts[0] === "objects" && parts.length >= 4 && parts[2] === "files") {
+        const id = decodeURIComponent(parts[1]!);
+        tag = id;
+        let rel: string;
+        try { rel = parts.slice(3).map((s) => decodeURIComponent(s)).join("/"); } catch { return done(json(400, { code: "bad_request" }, origin)); }
+        const file = await registry.resolveObjectAsset(id, rel);
+        if (!file) return done(json(404, { code: "not_found", message: "no such asset in this object's folder" }, origin));
+        return done({ status: 200, headers: { "content-type": mimeOf(file), "cache-control": "no-cache", "x-content-type-options": "nosniff", ...cors(origin) }, file });
+      }
+      return done(json(404, { code: "not_found" }, origin));
     }
-    if (!originAllowed(origin, env, hosted)) return done(json(403, { kind: "forbidden_origin" }, origin));
-    if (req.body.byteLength > 64 * 1024) return done(json(413, { kind: "too_large" }, origin));
-    const limit = await checkLimits(store, req.ip, env);
-    if (!limit.ok) return done(json(429, { kind: limit.kind }, origin));
-
-    let parsedBody: unknown;
-    try { parsedBody = JSON.parse(new TextDecoder().decode(req.body) || "null"); } catch {
-      return done(json(400, { kind: "bad_json" }, origin));
+    if (req.method !== "POST") return done(json(405, { code: "method_not_allowed" }, origin));
+    if (opts.hosted && !originAllowed(origin, opts)) return done(json(403, { code: "forbidden_origin", message: "hosted mode: requests need an allowed Origin" }, origin));
+    if (req.body.byteLength > MAX_BODY_BYTES) return done(json(413, { code: "too_large" }, origin));
+    let parsed: unknown;
+    try { parsed = JSON.parse(new TextDecoder().decode(req.body) || "null"); } catch {
+      return done(json(400, { code: "bad_request", message: "body is not JSON" }, origin));
     }
-
-    if (req.path === "/llm" && req.method === "POST") {
-      const p = LlmBody.safeParse(parsedBody);
-      if (!p.success) return done(json(400, { kind: "bad_request", issues: p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) }, origin));
-      const chars = p.data.messages.reduce((n, m) => n + m.content.length, 0);
-      if (chars > MAX_MESSAGE_CHARS) return done(json(413, { kind: "too_large" }, origin)); // 58.6
+    if (req.path === "/llm") {
+      const p = LlmBody.safeParse(parsed);
+      if (!p.success) return done(json(400, { code: "bad_request", message: p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") }, origin));
+      const b = p.data;
+      tag = b.objectId;
+      const obj = registry.get(b.objectId);
+      if (!obj) return done(json(404, { code: "unknown_object", message: `no object "${b.objectId}"` }, origin));
+      const ai = effectiveAi(obj.config);
+      if (!ai.enabled) {
+        const off = obj.config.ai?.enabled === false;
+        return done(json(409, { code: off ? "ai_disabled" : "no_brain", message: off ? "ai.enabled is false in object.yaml" : "this object has no brain in object.yaml" }, origin));
+      }
+      if (b.messages.reduce((n, m) => n + m.content.length, 0) > MAX_MESSAGE_CHARS) return done(json(413, { code: "too_large" }, origin));
+      const limit = await checkLimits(store, req.ip, opts.limits ?? DEFAULT_LIMITS);
+      if (!limit.ok) return done(json(429, { code: limit.kind, message: "too many requests" }, origin));
+      const all = obj.config.brain ?? [];
+      const brain = b.brainOverride?.entries ? b.brainOverride.entries.map((i) => all[i]).filter((x) => x !== undefined) : all;
       const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), UPSTREAM_TIMEOUT_MS);              // 58.7
-      const chain = runBrainChain(p.data.brain, p.data.messages, p.data.max_tokens, { store: keys, env, hosted, fetch: fetchFn, now, cooldown }, ac.signal);
+      const onClient = () => ac.abort();
+      req.signal?.addEventListener("abort", onClient, { once: true });
+      const timer = setTimeout(() => ac.abort(), UPSTREAM_TIMEOUT_MS);
+      const chain = runBrainChain(brain, b.messages, {
+        maxTokens: Math.min(b.max_tokens ?? ai.max_tokens, 4096),
+        temperature: b.brainOverride?.temperature ?? ai.temperature, think: b.brainOverride?.think,
+      }, { fetch: fetchFn, now, cooldown }, ac.signal);
       let provider = "-";
       const sse = (async function* () {
         try {
           for await (const ev of chain) {
-            if (ev.kind === "meta") { provider = `${ev.provider}/${ev.model}`; yield sseEncode("meta", { provider: ev.provider, model: ev.model }); }
+            if (ev.kind === "meta") { provider = `${ev.provider}/${ev.model}`; yield sseEncode("meta", { provider: ev.provider, model: ev.model, index: ev.index }); }
+            else if (ev.kind === "thinking") yield sseEncode("thinking", { provider: ev.provider, model: ev.model });
+            else if (ev.kind === "loading") yield sseEncode("loading", { provider: ev.provider, model: ev.model });
             else if (ev.kind === "delta") yield sseEncode("delta", { text: ev.text });
-            else if (ev.kind === "skip") yield sseEncode("skip", { provider: ev.provider, model: ev.model, reason: ev.reason });
-            else if (ev.kind === "error") yield sseEncode("error", { kind: ev.error });
-            else yield sseEncode("done", {});
+            else if (ev.kind === "skip") yield sseEncode("skip", ev.attempt);
+            else if (ev.kind === "error") { provider = `${provider} ${ev.code}`; yield sseEncode("error", { code: ev.code, message: ev.message, retryable: ev.retryable, attempts: ev.attempts }); }
+            else yield sseEncode("done", { provider: ev.provider, model: ev.model });
           }
         } finally {
           clearTimeout(timer);
+          req.signal?.removeEventListener("abort", onClient);
           ac.abort();
-          done({ status: 200, headers: {} }, provider);
+          tag = `${b.objectId} ${provider}`;
+          done({ status: 200, headers: {} });
         }
       })();
-      return { status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", ...cors(origin) }, sse };
+      return { status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", "x-accel-buffering": "no", ...cors(origin) }, sse };
     }
-
-    if (req.path === "/tts" && req.method === "POST") {
-      const p = TtsBody.safeParse(parsedBody);
-      if (!p.success) return done(json(400, { kind: "bad_request" }, origin));
-      const key = keys.get(p.data.key);
-      if (!key) return done(json(403, { kind: keys.allowed(p.data.key) ? "key_missing" : "key_not_allowed" }, origin));
+    if (req.path === "/tts") {
+      const p = TtsBody.safeParse(parsed);
+      if (!p.success) return done(json(400, { code: "bad_request", message: p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") }, origin));
+      const b = p.data;
+      tag = b.objectId;
+      if (!registry.get(b.objectId)) return done(json(404, { code: "unknown_object", message: `no object "${b.objectId}"` }, origin));
+      const limit = await checkLimits(store, req.ip, opts.limits ?? DEFAULT_LIMITS);
+      if (!limit.ok) return done(json(429, { code: limit.kind, message: "too many requests" }, origin));
       try {
-        const audio = await upstreamTts(p.data, key, fetchFn);
-        return done({ status: 200, headers: { "content-type": "audio/mpeg", ...cors(origin) }, bytes: audio }, p.data.provider);
+        const voice = await registry.getServerVoice(b.objectId, b.voiceOverride);
+        if (!voice || voice.provider === "none" || voice.provider === "webspeech") {
+          return done(json(409, { code: "no_server_voice", message: "this object's voice runs in the browser" }, origin));
+        }
+        tag = `${b.objectId} ${voice.provider}`;
+        const audio = await synthesize(voice, b.text, fetchFn, req.signal);
+        return done({ status: 200, headers: { "content-type": audio.contentType, "cache-control": "no-store", ...cors(origin) }, bytes: audio.bytes });
       } catch (e) {
-        return done(json(502, { kind: "provider_error", message: String((e as Error).message).slice(0, 120) }, origin), p.data.provider);
+        if (e instanceof VoiceRefError) return done(json(400, { code: "ref_audio_missing", message: e.message }, origin));
+        if (e instanceof TtsError) return done(json(e.code === "tts_unreachable" || e.code === "timeout" ? 502 : e.code === "auth_error" ? 401 : 400, { code: e.code, message: e.message }, origin));
+        return done(json(500, { code: "provider_error", message: "voice synthesis failed" }, origin));
       }
     }
-    return done(json(404, { kind: "not_found" }, origin));
+    return done(json(404, { code: "not_found" }, origin));
   };
 }
-
-async function upstreamTts(b: TtsBodyT, key: string, fetchFn: FetchLike): Promise<Uint8Array> {
-  let res: Response;
-  if (b.provider === "elevenlabs") {
-    res = await fetchFn(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(b.voiceId ?? "21m00Tcm4TlvDq8ikWAM")}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "xi-api-key": key, accept: "audio/mpeg" },
-      body: JSON.stringify({ text: b.text, model_id: "eleven_flash_v2_5" }),
-    });
-  } else {
-    res = await fetchFn("https://api.openai.com/v1/audio/speech", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: "gpt-4o-mini-tts", voice: b.voiceId ?? "alloy", input: b.text, response_format: "mp3" }),
-    });
-  }
-  if (!res.ok) throw new Error(`upstream TTS HTTP ${res.status}`);
-  return new Uint8Array(await res.arrayBuffer());
-}
-
-/** Short, non-reversible IP tag for logs (FNV-1a). */
-export function hashIp(ip: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < ip.length; i++) { h ^= ip.charCodeAt(i); h = Math.imul(h, 0x01000193); }
-  return (h >>> 0).toString(16).padStart(8, "0").slice(0, 6);
-}
-
-export { makeKeyStore, keyStatus } from "./keys.js";
-export { MemoryRateStore, checkLimits, type RateStore } from "./rate-limiter.js";
-export { runBrainChain, COOLDOWN_MS, type BrainEntry, type ChainEvent } from "./brain-chain.js";
-export { PRESETS } from "@inob/adapters/llm";

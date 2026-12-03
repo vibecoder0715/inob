@@ -1,0 +1,126 @@
+{
+  "id": "viper",
+  "name": "Viper, Keeper of the Jade Nest",
+  "culture": "Fictional Emerald Shrine Martial Order",
+  "era": "Ancient Mythic Era",
+  "maxHp": 3000,
+  "phases": [
+    {
+      "id": "phase-1",
+      "index": 1,
+      "hpRatio": 1.0,
+      "attacks": ["venom-orb", "serpent-lunge"],
+      "attackEveryMs": 2000,
+      "weakPoint": {
+        "id": "jade-seal-1",
+        "label": "Jade Seal",
+        "breakDamage": 350,
+        "exposedMs": 4000,
+        "x": 0.5,
+        "y": 0.36,
+        "radius": 0.085
+      },
+      "loreLine": "Phase I: The Emerald Shrine awakens — deflect the Venom Orb and evade the lunge!",
+      "enraged": false
+    },
+    {
+      "id": "phase-2",
+      "index": 2,
+      "hpRatio": 0.65,
+      "attacks": ["venom-orb", "fang-spray", "serpent-lunge", "coil-ambush"],
+      "attackEveryMs": 1750,
+      "weakPoint": {
+        "id": "jade-seal-2",
+        "label": "Jade Seal",
+        "breakDamage": 400,
+        "exposedMs": 4000,
+        "x": 0.48,
+        "y": 0.34,
+        "radius": 0.085
+      },
+      "loreLine": "Phase II: Viper unleashes Twin Venom Coils and Fang Sprays!",
+      "enraged": true
+    },
+    {
+      "id": "phase-3",
+      "index": 3,
+      "hpRatio": 0.30,
+      "attacks": ["fang-spray", "coil-ambush", "serpent-lunge", "venom-orb"],
+      "attackEveryMs": 1450,
+      "weakPoint": {
+        "id": "jade-seal-3",
+        "label": "Cracked Jade Heart",
+        "breakDamage": 450,
+        "exposedMs": 4000,
+        "x": 0.52,
+        "y": 0.35,
+        "radius": 0.09
+      },
+      "loreLine": "Phase III — ENRAGED: The Snake Temple trembles with jade stormfury!",
+      "enraged": true
+    }
+  ],
+  "attacks": [
+    {
+      "id": "venom-orb",
+      "name": "Venom Orb",
+      "pattern": "destructible_orb",
+      "damage": 2,
+      "telegraphMs": 1500,
+      "activeMs": 300,
+      "recoveryMs": 700,
+      "count": 1,
+      "radius": 0.048,
+      "counterDamage": 250,
+      "action": "Attack",
+      "sound": "spit",
+      "warn": "SLASH the Venom Orb back!"
+    },
+    {
+      "id": "serpent-lunge",
+      "name": "Serpent Lunge",
+      "pattern": "dodge_lane",
+      "damage": 2,
+      "telegraphMs": 1250,
+      "activeMs": 280,
+      "recoveryMs": 800,
+      "bumper": true,
+      "action": "Windup",
+      "sound": "hiss",
+      "warn": "DODGE! Viper leaps at your lane!"
+    },
+    {
+      "id": "fang-spray",
+      "name": "Fang Spray",
+      "pattern": "bullet_spray",
+      "damage": 1,
+      "telegraphMs": 1400,
+      "activeMs": 320,
+      "recoveryMs": 750,
+      "count": 4,
+      "radius": 0.036,
+      "counterDamage": 100,
+      "action": "Attack",
+      "sound": "spit",
+      "warn": "DEFLECT the Fang Spray!"
+    },
+    {
+      "id": "coil-ambush",
+      "name": "Twin Coil Hazard",
+      "pattern": "lava_spread",
+      "damage": 3,
+      "telegraphMs": 1350,
+      "activeMs": 350,
+      "recoveryMs": 850,
+      "lanesCount": 2,
+      "action": "Taunt",
+      "sound": "hiss",
+      "warn": "STEP to the single cyan SAFE zone!"
+    }
+  ],
+  "rewards": {
+    "xp": 300,
+    "artifactId": "jade-lotus-seal",
+    "rarity": "rare"
+  }
+}

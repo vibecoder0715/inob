@@ -4,7 +4,7 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm";
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip, type VRMAnimation } from "@pixiv/three-vrm-animation";
 import type { Manifest } from "@inob/core";
-import { GlbRenderer } from "./glb-renderer.js";
+import { GlbRenderer, newGltfLoader } from "./glb-renderer.js";
 import { clamp01, manifestModelPath, type DetachOptions, type LoadOptions } from "./render-adapter.js";
 
 export class VrmRenderer extends GlbRenderer {
@@ -17,7 +17,7 @@ export class VrmRenderer extends GlbRenderer {
     this.stage = opts.stage ?? null;
     this.manifest = manifest;
     this.resolveFn = opts.resolve ?? ((rel: string) => new URL(rel, folderUrl).href);
-    const loader = new GLTFLoader();
+    const loader = newGltfLoader();
     loader.register((parser) => new VRMLoaderPlugin(parser));
     const gltf: GLTF = await loader.loadAsync(this.resolveFn(manifestModelPath(manifest)));
     const vrm = gltf.userData["vrm"] as VRM | undefined;
@@ -75,8 +75,25 @@ export class VrmRenderer extends GlbRenderer {
     super.detach(part, opts);
   }
 
+  /**
+   * Relaxed arms when no clip plays, so a VRM without an idle animation does not stand in a T-pose.
+   * Clips (.vrma or embedded) override it while they run.
+   */
+  private restPose(): void {
+    const h = this.vrm?.humanoid;
+    if (!h || this.current?.isRunning()) return;
+    const set = (bone: "leftUpperArm" | "rightUpperArm" | "leftLowerArm" | "rightLowerArm", z: number) => {
+      const n = h.getNormalizedBoneNode(bone);
+      if (n) n.rotation.set(0, 0, z);
+    };
+    set("leftUpperArm", -1.2);
+    set("rightUpperArm", 1.2);
+    set("leftLowerArm", -0.15);
+    set("rightLowerArm", 0.15);
+  }
   override update(dt: number): void {
     super.update(dt);
+    this.restPose();
     const em = this.vrm?.expressionManager;
     if (em?.getExpression("blink")) {             // auto-blink every 2–6 s (41.4)
       if (this.blinkT >= 0) {

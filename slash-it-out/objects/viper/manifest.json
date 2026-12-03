@@ -1,0 +1,275 @@
+{
+  "actions": [
+    {
+      "duration_ms": 1000,
+      "name": "Attack",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 1867,
+      "name": "Bow",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 2000,
+      "name": "Death",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 600,
+      "name": "Hit",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 2700,
+      "name": "Idle",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 1733,
+      "name": "Taunt",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 800,
+      "name": "Windup",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 450,
+      "name": "hop",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 2000,
+      "loop": true,
+      "name": "idle-bob",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 400,
+      "name": "lunge",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 350,
+      "name": "shake",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 600,
+      "name": "spin",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 300,
+      "name": "squash",
+      "source": "procedural"
+    }
+  ],
+  "bones": [],
+  "expressions": [
+    "aa"
+  ],
+  "has_voice_ref": true,
+  "manifest_version": 1,
+  "model_type": "glb",
+  "mouth": [
+    {
+      "meshes": [
+        "jaw",
+        "lower_teeth",
+        "mouth",
+        "tongue"
+      ],
+      "shape": "aa"
+    }
+  ],
+  "object_id": "viper",
+  "parts": [
+    {
+      "kind": "mesh",
+      "name": "body"
+    },
+    {
+      "kind": "mesh",
+      "name": "bracer"
+    },
+    {
+      "kind": "mesh",
+      "name": "bracer.001"
+    },
+    {
+      "kind": "mesh",
+      "name": "bracer_bands_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "bracer_bands_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_f-1.00"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_f-1.01"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_f-1.02"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_f1.00"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_f1.01"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_f1.02"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_h-1.00"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_h-1.01"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_h-1.02"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_h1.00"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_h1.01"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_h1.02"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_t-1.0"
+    },
+    {
+      "kind": "mesh",
+      "name": "claw_t1.0"
+    },
+    {
+      "kind": "mesh",
+      "name": "digits"
+    },
+    {
+      "kind": "mesh",
+      "name": "eyes"
+    },
+    {
+      "kind": "mesh",
+      "name": "fangs"
+    },
+    {
+      "kind": "mesh",
+      "name": "guard"
+    },
+    {
+      "kind": "mesh",
+      "name": "guard.001"
+    },
+    {
+      "kind": "mesh",
+      "name": "hat"
+    },
+    {
+      "kind": "mesh",
+      "name": "hat_tassel"
+    },
+    {
+      "kind": "mesh",
+      "name": "hat_trim"
+    },
+    {
+      "kind": "mesh",
+      "name": "jacket"
+    },
+    {
+      "kind": "mesh",
+      "name": "jade"
+    },
+    {
+      "kind": "mesh",
+      "name": "jaw"
+    },
+    {
+      "kind": "mesh",
+      "name": "lower_teeth"
+    },
+    {
+      "kind": "mesh",
+      "name": "mouth"
+    },
+    {
+      "kind": "mesh",
+      "name": "nostrils"
+    },
+    {
+      "kind": "mesh",
+      "name": "pupils"
+    },
+    {
+      "kind": "mesh",
+      "name": "robe_trim"
+    },
+    {
+      "kind": "mesh",
+      "name": "sash"
+    },
+    {
+      "kind": "mesh",
+      "name": "scarves"
+    },
+    {
+      "kind": "mesh",
+      "name": "shin_wrap_l"
+    },
+    {
+      "kind": "mesh",
+      "name": "shin_wrap_r"
+    },
+    {
+      "kind": "mesh",
+      "name": "skirt"
+    },
+    {
+      "kind": "mesh",
+      "name": "skirt_trim"
+    },
+    {
+      "kind": "mesh",
+      "name": "tassels"
+    },
+    {
+      "kind": "mesh",
+      "name": "tongue"
+    }
+  ],
+  "scanner_version": "0.1.0",
+  "sounds": [
+    "sounds/die.wav",
+    "sounds/hiss.wav",
+    "sounds/hit.wav",
+    "sounds/spit.wav",
+    "sounds/tame.wav"
+  ],
+  "source_hashes": {
+    "model.glb": "4faa2942cc7c32eed24cb1132126d2501f90c0825bf8b4804e33d3627f151db8"
+  },
+  "warnings": []
+}

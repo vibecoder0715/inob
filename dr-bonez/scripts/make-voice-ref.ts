@@ -1,13 +1,16 @@
-// Builds Dr. Bonez's GPT-SoVITS reference clip from the source voice line.
-//   npm run make:voice --workspace dr-bonez [-- <source.wav>]
-// GPT-SoVITS only accepts 3-10 s reference clips and the source line ("Haunted place.") is 2 s, so the
-// clip is said twice with a short pause: mono 16-bit PCM in objects/dr-bonez/voice/ref.wav, plus its
-// exact transcript in ref.txt.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// Builds Dr. Bonez's GPT-SoVITS reference clip from a 16-bit PCM WAV source voice line.
+//   npm run make:voice --workspace dr-bonez -- <source.wav>
+// GPT-SoVITS only accepts 3-10 s reference clips, so shorter lines are repeated with a short pause
+// into mono 16-bit PCM at objects/dr-bonez/voice/ref.wav, plus its exact transcript in ref.txt.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
-const SRC = process.argv[2] ?? join(ROOT, "female-ghost-hunter-says-haunted-place-voice-line-alesiadavina.wav");
+const SRC = process.argv[2];
+if (!SRC || !existsSync(SRC)) {
+  console.error("Usage: npm run make:voice --workspace dr-bonez -- <path/to/source.wav>");
+  process.exit(2);
+}
 const OUT = join(ROOT, "objects", "dr-bonez", "voice");
 const TRANSCRIPT = "Haunted place.";
 const REPEAT = 2;

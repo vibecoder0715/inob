@@ -4,7 +4,7 @@
     {
       "name": "Validate object.yaml on save",
       "trigger": "PostFileSave",
-      "description": "Runs the asset validator (schema, manifest, cross references, key leaks) when an object.yaml is saved.",
+      "description": "Runs the asset validator (pure-trait schema, manifest cross-references, folder isolation, file sizes) when an object.yaml is saved.",
       "matcher": "object\\.yaml$",
       "action": {
         "type": "command",

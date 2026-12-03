@@ -1,0 +1,206 @@
+{
+  "actions": [
+    {
+      "duration_ms": 1067,
+      "name": "Attack",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 2333,
+      "name": "Death",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 667,
+      "name": "Hit",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 3233,
+      "name": "Idle",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 1667,
+      "name": "Taunt",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 1600,
+      "name": "TransformOut",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 733,
+      "name": "Windup",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 2333,
+      "name": "Yawn",
+      "source": "clip"
+    },
+    {
+      "duration_ms": 450,
+      "name": "hop",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 2000,
+      "loop": true,
+      "name": "idle-bob",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 400,
+      "name": "lunge",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 350,
+      "name": "shake",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 600,
+      "name": "spin",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 300,
+      "name": "squash",
+      "source": "procedural"
+    }
+  ],
+  "bones": [],
+  "expressions": [
+    "aa"
+  ],
+  "has_voice_ref": true,
+  "manifest_version": 1,
+  "model_type": "glb",
+  "mouth": [
+    {
+      "meshes": [
+        "beard",
+        "jaw",
+        "lower_beak",
+        "mouth"
+      ],
+      "shape": "aa"
+    }
+  ],
+  "object_id": "lavars-normal",
+  "parts": [
+    {
+      "kind": "mesh",
+      "name": "beads"
+    },
+    {
+      "kind": "mesh",
+      "name": "beak"
+    },
+    {
+      "kind": "mesh",
+      "name": "beard"
+    },
+    {
+      "kind": "mesh",
+      "name": "body"
+    },
+    {
+      "kind": "mesh",
+      "name": "bridges"
+    },
+    {
+      "kind": "mesh",
+      "name": "carapace"
+    },
+    {
+      "kind": "mesh",
+      "name": "claws"
+    },
+    {
+      "kind": "mesh",
+      "name": "ember"
+    },
+    {
+      "kind": "mesh",
+      "name": "eyelids"
+    },
+    {
+      "kind": "mesh",
+      "name": "eyes"
+    },
+    {
+      "kind": "mesh",
+      "name": "jade_beads"
+    },
+    {
+      "kind": "mesh",
+      "name": "jaw"
+    },
+    {
+      "kind": "mesh",
+      "name": "limb_scales"
+    },
+    {
+      "kind": "mesh",
+      "name": "lower_beak"
+    },
+    {
+      "kind": "mesh",
+      "name": "moss"
+    },
+    {
+      "kind": "mesh",
+      "name": "mouth"
+    },
+    {
+      "kind": "mesh",
+      "name": "mushroom_caps"
+    },
+    {
+      "kind": "mesh",
+      "name": "mushroom_stems"
+    },
+    {
+      "kind": "mesh",
+      "name": "nostrils"
+    },
+    {
+      "kind": "mesh",
+      "name": "plastron"
+    },
+    {
+      "kind": "mesh",
+      "name": "pupils"
+    },
+    {
+      "kind": "mesh",
+      "name": "shell_base"
+    },
+    {
+      "kind": "mesh",
+      "name": "shell_liner"
+    },
+    {
+      "kind": "mesh",
+      "name": "shell_rim"
+    },
+    {
+      "kind": "mesh",
+      "name": "volcano"
+    }
+  ],
+  "scanner_version": "0.1.0",
+  "sounds": [
+    "sounds/hit.wav",
+    "sounds/roar.wav",
+    "sounds/tame.wav"
+  ],
+  "source_hashes": {
+    "model.glb": "6dd037434123ec887476381517b390b9239fe4d4c37233cf38253389df64be8e"
+  },
+  "warnings": []
+}

@@ -1,7 +1,9 @@
 // Lip sync (Requirement 50): audio volume -> mouth weight; Web Speech (no audio node) uses a simple
 // talking oscillation instead. Mouth sources come from manifest.mouth.
-import { mouthShapes } from "@inob/core";
-import type { ObjectInstance } from "./object-instance.js";
+import { mouthShapes, type Manifest } from "@inob/core";
+import type { RenderAdapter } from "@inob/adapters/render";
+/** What lip sync drives: the manifest mouth shapes on a renderer. */
+export interface LipTarget { manifest: Manifest; render: Pick<RenderAdapter, "setMouth"> }
 
 export interface FrameScheduler { request(fn: () => void): unknown; cancel(h: unknown): void }
 export const browserFrames: FrameScheduler = typeof requestAnimationFrame === "function"
@@ -9,7 +11,7 @@ export const browserFrames: FrameScheduler = typeof requestAnimationFrame === "f
   : { request: (fn) => setTimeout(fn, 16), cancel: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 
 /** Start lip sync for one sentence; returns a stop function that closes the mouth. */
-export function startLipSync(inst: ObjectInstance, node: AudioNode | null, frames: FrameScheduler = browserFrames): () => void {
+export function startLipSync(inst: LipTarget, node: AudioNode | null, frames: FrameScheduler = browserFrames): () => void {
   const shapes = mouthShapes(inst.manifest);
   if (!shapes.length) return () => {};
   const primary = shapes.includes("aa") ? "aa" : shapes[0]!;

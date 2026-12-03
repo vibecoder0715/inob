@@ -7,5 +7,5 @@
     "types": ["node"]
   },
   "include": ["src"],
-  "references": [{ "path": "../inob-core" }, { "path": "../inob-adapters" }]
+  "references": [{ "path": "../inob-core" }, { "path": "../inob-adapters" }, { "path": "../../tools/inob-scan" }]
 }

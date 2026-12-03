@@ -9,7 +9,10 @@ export * from "./render-adapter.js";
 export { GlbRenderer } from "./glb-renderer.js";
 export { VrmRenderer } from "./vrm-renderer.js";
 export { SpriteRenderer } from "./sprite-renderer.js";
-export { createStage, type Stage, type StageOptions, type StageClick } from "./stage.js";
+export {
+  createStage, LIGHTING_PRESETS, easeFactor,
+  type Stage, type StageOptions, type StageClick, type LightingPreset, type Vec3, type StageMoveOptions,
+} from "./stage.js";
 export * from "./procedural-animator.js";
 export * from "./geometry.js";
 export * from "./sprite-frames.js";

@@ -1,22 +1,31 @@
 import type { AiConfig, ObjectConfig } from "./object-schema.js";
-
-/** The full `ai` block with defaults. Absent `ai`: mode `off` without a brain, `fallback` with one. */
-export function effectiveAi(cfg: ObjectConfig): AiConfig {
-  const base: AiConfig = {
-    mode: cfg.brain?.length ? "fallback" : "off",
-    timeout_ms: 2500,
-    min_confidence: 0.7,
-    actions: [],
-    expressions: [],
-    parts: [],
-    events: [],
-    max_tokens: 150,
-    history: 6,
-  };
-  return cfg.ai ? { ...base, ...cfg.ai } : base;
+export interface EffectiveAi {
+  enabled: boolean;
+  max_tokens: number;
+  history: number;
+  temperature?: number;
+  /** undefined = every action / expression / part the model has. */
+  actions?: string[];
+  expressions?: string[];
+  parts?: string[];
 }
-
-/** Object id: explicit `id`, else the folder name (Requirement 5.2). */
-export function objectId(cfg: ObjectConfig, folderName: string): string {
-  return cfg.id ?? folderName.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/^-+/, "").slice(0, 64);
+export const DEFAULT_MAX_TOKENS = 150;
+export const DEFAULT_HISTORY = 8;
+/** The `ai` block with defaults. AI is on when there is a brain, unless `ai.enabled: false`. */
+export function effectiveAi(cfg: { ai?: AiConfig | undefined; brain?: readonly unknown[] | undefined }): EffectiveAi {
+  const ai = cfg.ai ?? {};
+  const out: EffectiveAi = {
+    enabled: (ai.enabled ?? true) && (cfg.brain?.length ?? 0) > 0,
+    max_tokens: ai.max_tokens ?? DEFAULT_MAX_TOKENS,
+    history: ai.history ?? DEFAULT_HISTORY,
+  };
+  if (ai.temperature !== undefined) out.temperature = ai.temperature;
+  if (ai.actions) out.actions = ai.actions;
+  if (ai.expressions) out.expressions = ai.expressions;
+  if (ai.parts) out.parts = ai.parts;
+  return out;
+}
+/** Object id: explicit `id`, else the folder name made id-safe. */
+export function objectId(cfg: Pick<ObjectConfig, "id">, folderName: string): string {
+  return cfg.id ?? (folderName.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/^-+/, "").slice(0, 64) || "object");
 }

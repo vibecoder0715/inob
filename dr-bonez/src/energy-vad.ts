@@ -1,7 +1,7 @@
 // A small loudness-based voice detector for the Whisper mic path: it opens the microphone (only in
 // start()), finds where the student starts and stops talking, and hands each phrase over as 16 kHz
 // mono samples. Audio never leaves the browser except to the local Whisper server via /whisper.
-import type { VadAdapter } from "@inob/adapters/stt";
+import type { VadAdapter } from "@inob/tools/stt";
 
 export interface EnergyVadOptions {
   /** Silence that ends a phrase. */

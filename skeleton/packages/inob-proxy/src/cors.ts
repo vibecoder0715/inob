@@ -1,24 +1,19 @@
-import type { Env } from "./keys.js";
-
+// CORS allow-list. Default (local use): localhost origins and same-origin requests only.
 const LOCALHOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
-
-export function allowedOrigins(env: Env): string[] {
-  return (env["INOB_CORS_ORIGINS"] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+export interface CorsOptions {
+  /** Extra allowed origins, e.g. "https://my-app.example" or "tauri://localhost". */
+  allowedOrigins?: string[];
+  /** Hosted mode: only `allowedOrigins`; localhost and missing Origin headers are refused for POSTs. */
+  hosted?: boolean;
 }
-
-/**
- * CORS allow-list (58.4). When not hosted, localhost origins and requests without an Origin
- * header (curl, server-to-server) are allowed so local development works with no config.
- */
-export function originAllowed(origin: string, env: Env, hosted: boolean): boolean {
-  if (!origin) return !hosted;
-  if (allowedOrigins(env).includes(origin)) return true;
-  return !hosted && LOCALHOST_RE.test(origin);
+export function originAllowed(origin: string, o: CorsOptions = {}): boolean {
+  if (!origin) return !o.hosted;
+  if ((o.allowedOrigins ?? []).includes(origin)) return true;
+  return !o.hosted && LOCALHOST_RE.test(origin);
 }
-
-export function corsHeaders(origin: string, env: Env, hosted = env["INOB_HOSTED"] === "true"): Record<string, string> {
+export function corsHeaders(origin: string, o: CorsOptions = {}): Record<string, string> {
   const h: Record<string, string> = { vary: "origin" };
-  if (origin && originAllowed(origin, env, hosted)) {
+  if (origin && originAllowed(origin, o)) {
     h["access-control-allow-origin"] = origin;
     h["access-control-allow-methods"] = "GET, POST, OPTIONS";
     h["access-control-allow-headers"] = "content-type";

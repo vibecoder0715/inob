@@ -1,18 +1,21 @@
 // @inob/runtime public API.
-export { createRuntime, type Runtime, type RuntimeOptions, type StageHost } from "./runtime.js";
 export {
-  EventBus, type BusEvent, type EventSource, type Channel, type ChannelMap, type ReactionMsg, type SpeechMsg,
-  type SubtitleMsg, type ObjectsMsg, type LifecycleMsg, type TierMsg,
-} from "./event-bus.js";
-export { Scheduler, FakeClock, systemClock, type Clock } from "./scheduler.js";
-export { SpeechArbiter, type SpeechPriority } from "./speech-arbiter.js";
+  createRuntime, DEFAULT_FEATURES,
+  type Runtime, type RuntimeOptions, type StageHost, type Features, type MicOptions, type LoadResult,
+} from "./runtime.js";
+export { ObjectHandle, splitSentences, type AskOptions, type SayOptions, type AiResult, type Turn } from "./object-handle.js";
+export { Emitter, type RuntimeEvents, type RuntimeEventName, type SpeechKind, type SpeechEndReason } from "./events.js";
+export { FakeClock, systemClock, type Clock } from "./clock.js";
+export { SpeechArbiter, type SpeechPriority, type SpeechJob } from "./speech-arbiter.js";
 export { UtteranceTracker } from "./utterance-tracker.js";
-export { HeldQueue } from "./held-queue.js";
 export { HeadlessRenderer, type RenderCall } from "./headless-renderer.js";
-export { runFastLane, type ReplyHook, type FastResult } from "./fast-lane.js";
-export { runSlowLane, QUOTA_BACKOFF_MS } from "./slow-lane.js";
-export { startLipSync, type FrameScheduler } from "./lip-sync.js";
-export { findObjectsByTag, type IndexEntry } from "./object-loader.js";
-export { htmlAudioSink, type AudioSink, type LlmTransport, type TtsFactory, type TtsContext, type RuntimeTransports } from "./transports.js";
-export { connectMic, gestureToEvents, type MicOptions, type GestureRouting } from "./inputs.js";
-export type { ObjectInstance } from "./object-instance.js";
+export { startLipSync, type FrameScheduler, type LipTarget } from "./lip-sync.js";
+export { htmlAudioSink, type AudioSink, type LlmTransport, type TtsFactory, type TtsContext, type ObjectSource, type RuntimeTransports } from "./transports.js";
+export {
+  MotionPromptBuffer, describeMotion,
+  type MotionBufferOptions, type MotionSummary, type TargetedMotion, type MotionClock,
+} from "./motion-buffer.js";
+export type {
+  SttError, SttAdapter, VadAdapter, Landmark, HandObservation, HandFrame,
+  Gesture, PoseName, MotionGesture, SwipeDirection, MotionEvent,
+} from "./input-types.js";

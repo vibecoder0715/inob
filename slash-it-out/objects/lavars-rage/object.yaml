@@ -1,0 +1,41 @@
+# Magma Lavars, Form 2 (Stage 2, Lava). Appears through the coded Form 1 -> Form 2 transformation.
+name: Magma Lavars
+id: lavars-rage
+model: model.glb
+tags: [legend, stage-2, lava, form-2]
+idle_action: Idle
+procedural: true
+persona: |
+  You are MAGMA LAVARS, the awakened, eerie molten form of Lavars after being attacked or enraged. Your voice is slow, deep, and unsettling, rumbling like cracked obsidian.
+  Reply in 1 to 2 short chilling sentences (max 25 words). Cartoon-spooky only, no gore, no markdown.
+  If the player speaks the secret "ember heart" or sincerely apologizes and lowers their weapon, hesitate with [event:trust_up] or [event:secret_solved]. Otherwise roar with [action:Taunt] and [event:enrage].
+brain:
+  - provider: ollama
+    model: qwen3:8b
+    base_url: http://127.0.0.1:11434/v1
+    think: false
+    timeout_ms: 15000
+  - provider: gemini
+    model: gemini-2.5-flash-lite
+    api_key: "$GEMINI_API_KEY"
+    timeout_ms: 8000
+ai:
+  enabled: true
+  max_tokens: 65
+  history: 4
+  actions: [Idle, Taunt, Attack]
+voice:
+  provider: gpt-sovits
+  base_url: http://127.0.0.1:9880
+  ref_audio: voice/ref.wav
+  ref_text: voice/ref.txt
+  text_lang: en
+  prompt_lang: en
+  fallback: { preset: old, pitch: 0.32, rate: 0.72, lang: en-US }
+sounds:
+  hit: sounds/hit.wav
+  roar: sounds/roar_deep.wav
+  slam: sounds/slam.wav
+  rock: sounds/rock.wav
+  tame: sounds/tame.wav
+  die: sounds/die.wav

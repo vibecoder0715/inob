@@ -2,18 +2,15 @@
   "name": "@inob/adapters",
   "version": "0.1.0",
   "type": "module",
-  "description": "Pluggable inob adapters: render (VRM, GLB, sprite, procedural), LLM clients, TTS, STT, vision, deciders.",
+  "description": "Core inob adapters: render (VRM, GLB, sprite, procedural), LLM clients (OpenAI-compatible, Ollama native, Anthropic, Gemini), and core TTS chain.",
   "license": "MIT",
   "exports": {
     "./render": { "types": "./dist/render/index.d.ts", "default": "./dist/render/index.js" },
     "./llm": { "types": "./dist/llm/index.d.ts", "default": "./dist/llm/index.js" },
-    "./tts": { "types": "./dist/tts/index.d.ts", "default": "./dist/tts/index.js" },
-    "./stt": { "types": "./dist/stt/index.d.ts", "default": "./dist/stt/index.js" },
-    "./vision": { "types": "./dist/vision/index.d.ts", "default": "./dist/vision/index.js" },
-    "./decider": { "types": "./dist/decider/index.d.ts", "default": "./dist/decider/index.js" }
+    "./tts": { "types": "./dist/tts/index.d.ts", "default": "./dist/tts/index.js" }
   },
   "files": ["dist"],
-  "scripts": { "build": "tsc -b", "test": "vitest run" },
+  "scripts": { "build": "tsc -b" },
   "dependencies": {
     "@inob/core": "0.1.0",
     "@pixiv/three-vrm": "^3.6.0",

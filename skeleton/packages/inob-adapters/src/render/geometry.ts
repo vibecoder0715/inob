@@ -34,3 +34,17 @@ export function trayPosition(box: { min: { x: number; y: number; z: number }; ma
   const col = Math.floor(s / 4);
   return { x: box.max.x + width * (0.35 + col * 0.35), y: box.max.y - height * (0.15 + row * 0.25), z: (box.min.z + box.max.z) / 2 };
 }
+
+export interface PickCandidate { id: string; layer: "2d" | "3d"; hit: boolean; part: string | null; distance?: number | undefined; order?: number | undefined }
+/**
+ * The object under the pointer: 2D sprites first (they are drawn over the 3D scene), front-most
+ * draw order wins; otherwise the 3D object with the nearest raycast hit. Insertion order never
+ * decides. Pure.
+ */
+export function pickFront(candidates: PickCandidate[]): PickCandidate | null {
+  const hits = candidates.filter((c) => c.hit);
+  const flat = hits.filter((c) => c.layer === "2d").sort((a, b) => (b.order ?? -1) - (a.order ?? -1));
+  if (flat[0]) return flat[0];
+  const deep = hits.filter((c) => c.layer !== "2d").sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
+  return deep[0] ?? null;
+}
