@@ -50,6 +50,8 @@ export interface UiHandlers {
 export interface StudioUi {
   readonly stageHost: HTMLElement;
   readonly controls: FloatWindow;
+  /** The chat dock at the bottom (he stays above it). */
+  readonly dock: HTMLElement;
   render(state: AnatomyState): void;
   setQuizStatus(text: string): void;
   addTranscript(who: string, spans: DisplaySpan[] | string): void;
@@ -91,7 +93,7 @@ export function createStudioUi(root: HTMLElement, initial: Settings, on: UiHandl
   root.classList.add("studio");
 
   // ---- stage (full screen) with decorations, quiz bar, busy pill ----
-  const stageHost = h(doc, "div", { class: "studio__stage", id: "stage", "aria-label": "Dr. Bonez 3D model. Tap a part to learn about it, hold a part and drag it away to tear it out, drag to turn him, scroll or pinch to make him bigger or smaller." });
+  const stageHost = h(doc, "div", { class: "studio__stage", id: "stage", role: "group", "aria-label": "Dr. Bonez 3D model. Tap a part to learn about it. Hold a part for 1 second, then drag it anywhere to pull it out; drop it on him to put it back. Drag to turn him; scroll or pinch to make him bigger or smaller." });
   const deco = createDecorations(doc);
   const quizBar = h(doc, "div", { class: "bz-quizbar", role: "group", "aria-label": "Quiz in progress" });
   const quizBarStatus = h(doc, "span", { class: "bz-quizbar__status", "aria-live": "polite" });
@@ -112,11 +114,20 @@ export function createStudioUi(root: HTMLElement, initial: Settings, on: UiHandl
   // ---- dock: chat, Send, Mic, Controls ----
   const chat = h(doc, "form", { class: "chat bz-dock", "aria-label": "Ask Dr. Bonez" });
   const input = h(doc, "input", { type: "text", class: "chat__input", placeholder: "Ask Dr. Bonez...", "aria-label": "Message to Dr. Bonez", maxlength: "300", autocomplete: "off" });
-  const send = h(doc, "button", { type: "submit", class: "chip chip--primary" }, "Send");
-  const mic = h(doc, "button", { type: "button", class: "chip chip--mic", "aria-pressed": "false" }, "🎤 Mic");
-  const controlsBtn = h(doc, "button", { type: "button", class: "chip chip--controls", "aria-expanded": "false", "aria-controls": "bz-controls" }, "🕸 Controls");
+  const send = h(doc, "button", { type: "submit", class: "chip chip--primary", "aria-label": "Send" });
+  send.append(h(doc, "span", { class: "bz-ico", "aria-hidden": "true" }, "➤"), h(doc, "span", { class: "bz-lbl" }, "Send"));
+  const mic = h(doc, "button", { type: "button", class: "chip chip--mic", "aria-pressed": "false", "aria-label": "Mic" });
+  const micLbl = h(doc, "span", { class: "bz-lbl" }, "Mic");
+  mic.append(h(doc, "span", { class: "bz-ico", "aria-hidden": "true" }, "🎤"), micLbl);
+  const controlsBtn = h(doc, "button", { type: "button", class: "chip chip--controls", "aria-expanded": "false", "aria-controls": "bz-controls", "aria-label": "Controls" });
+  controlsBtn.append(h(doc, "span", { class: "bz-ico", "aria-hidden": "true" }, "🕸"), h(doc, "span", { class: "bz-lbl" }, "Controls"));
   mic.addEventListener("click", () => on.onMic(!settings.mic));
-  chat.append(input, send, mic, controlsBtn);
+  let voiceFilled = false;
+  input.addEventListener("input", () => { voiceFilled = false; });
+  const micNote = h(doc, "p", { class: "bz-mic-note", role: "status", "aria-live": "polite" });
+  micNote.hidden = true;
+  let noteTimer: ReturnType<typeof setTimeout> | null = null;
+  chat.append(input, send, mic, controlsBtn, micNote);
   chat.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = input.value.trim();
@@ -300,6 +311,7 @@ export function createStudioUi(root: HTMLElement, initial: Settings, on: UiHandl
   return {
     stageHost,
     controls,
+    dock: chat,
     get settings() { return settings; },
     render(s) {
       for (const [id, b] of viewButtons) b.setAttribute("aria-pressed", String(s.focusView === id));
@@ -340,10 +352,27 @@ export function createStudioUi(root: HTMLElement, initial: Settings, on: UiHandl
     setMicState(onState, note) {
       settings.mic = onState;
       mic.setAttribute("aria-pressed", String(onState));
-      mic.textContent = onState ? "🎤 Listening" : "🎤 Mic";
-      if (note) input.placeholder = note;
+      micLbl.textContent = onState ? "Listening" : "Mic";
+      chat.classList.toggle("is-listening", onState);
+      input.placeholder = onState ? "Listening... just talk" : "Ask Dr. Bonez...";
+      if (noteTimer) clearTimeout(noteTimer);
+      micNote.textContent = note ?? "";
+      micNote.hidden = !note;
+      if (note) noteTimer = setTimeout(() => { micNote.hidden = true; }, onState ? 5000 : 9000);
     },
-    setPartial(text) { input.placeholder = text ? `Hearing: ${text}` : "Ask Dr. Bonez..."; },
+    setPartial(text) {
+      if (text === "…") { input.placeholder = "Hearing you..."; return; }
+      if (!text) {
+        if (voiceFilled) input.value = "";
+        voiceFilled = false;
+        input.placeholder = settings.mic ? "Listening... just talk" : "Ask Dr. Bonez...";
+        return;
+      }
+      // live words go into the text bar, unless the student is typing there
+      if (input.value && !voiceFilled) return;
+      input.value = text;
+      voiceFilled = true;
+    },
     setBusy(text) { busy.hidden = !text; busy.textContent = text ?? ""; },
   };
 }

@@ -10,6 +10,7 @@ function setup(opts: { canWalk?: boolean; canWander?: boolean; random?: () => nu
   let slide: { to: number; done: (ok: boolean) => void } | null = null;
   const scene: DirectorScene = {
     offsetX: () => fx,
+    walkRange: () => [-WALK_LIMIT, WALK_LIMIT],
     slideTo: (to, ms) => new Promise<boolean>((done) => {
       log.push(`slide ${to.toFixed(2)}`);
       slide = { to, done };
@@ -36,8 +37,9 @@ describe("walkTarget / pickWanderMove", () => {
   it("always picks a target inside the limits and away from where he stands", () => {
     fc.assert(fc.property(fc.double({ min: -WALK_LIMIT, max: WALK_LIMIT, noNaN: true }), fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true }), (from, r) => {
       const t = walkTarget(from, r);
+      expect(Math.abs(walkTarget(from, r, [-0.05, 0.05]))).toBeLessThanOrEqual(0.05 + 1e-9);
       expect(Math.abs(t)).toBeLessThanOrEqual(WALK_LIMIT + 1e-9);
-      expect(Math.abs(t - from)).toBeGreaterThanOrEqual(0.08);
+      expect(Math.abs(t - from)).toBeGreaterThanOrEqual(0.15);
     }), { numRuns: 300 });
   });
   it("mostly walks, and only comes home when he is away from home", () => {

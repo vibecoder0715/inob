@@ -1,5 +1,11 @@
-// Tap to select, hold a part and drag it away to tear it out, drag to spin, scroll or pinch to
-// zoom, and the anatomy effects (highlight, detach, attach, layers, views) applied to the model.
+// Pointer and touch control of Dr. Bonez, plus the anatomy effects applied to the model.
+//   tap a part ............................ he explains it (sometimes he takes it out to show you)
+//   hold a part 1 s, then drag ............ pull it out; it follows your finger
+//   drop it anywhere ...................... it stays exactly there
+//   drag a loose part ..................... move it again; drop it on him to put it back
+//   drag (or hold < 1 s and drag) ......... turn him
+//   wheel / pinch / two fingers ........... bigger or smaller (never off screen)
+//   sideways scroll, Shift+wheel .......... turn him
 import type { ObjectHandle } from "@inob/runtime";
 import {
   FOCUS_VIEWS, LINES, PARTS, factsOf, isPartId, labelOf, regionOf,
@@ -8,25 +14,31 @@ import {
 import type { AnatomyEffect, AnatomyStore } from "./anatomy-store.ts";
 import type { SceneController } from "./scene-controller.ts";
 
-/** How far a held part must be dragged before dropping it tears it out. */
-export const DETACH_DRAG_PX = 80;
-/** Hold a part this long (without moving) to grab it. */
-export const LONG_PRESS_MS = 420;
-/** Movement that turns a press into a turning drag. */
+/** Hold a part this long without moving to grab it; moving sooner turns him instead. */
+export const LONG_PRESS_MS = 1000;
+/** Movement that turns a press into a drag. */
 export const MOVE_SLOP_PX = 8;
 /** Radians of spin per pixel of horizontal drag. */
 export const SPIN_PER_PX = 0.012;
 export const WHEEL_TURN_PER_PX = 0.006;
 /** Zoom factor per wheel pixel (exponential, so in and out feel the same). */
 export const WHEEL_ZOOM_PER_PX = 0.0018;
+/** He takes a bone out to show it on every Nth explanation. */
+export const SHOW_EVERY = 2;
+/** He holds a shown bone at least this long before putting it back. */
+export const SHOW_MIN_MS = 3500;
 const GESTURES = ["Point", "Wave", "Nod"] as const;
+
+type SceneDeps = Pick<SceneController,
+  | "highlightRegion" | "setLayer" | "detach" | "attach" | "showView" | "rotate" | "rotationY" | "zoomAt" | "rt" | "stage"
+  | "pickUp" | "moveLoose" | "looseAt" | "looseCenter" | "isLoose" | "isTemporary" | "keep" | "overBody" | "putBack" | "present" | "freeView">;
 
 export interface InteractionDeps {
   store: AnatomyStore;
-  scene: Pick<SceneController, "highlightRegion" | "setLayer" | "detach" | "attach" | "showView" | "rotate" | "rotationY" | "zoomAt" | "rt" | "stage">;
+  scene: SceneDeps;
   /** The user started touching, dragging, or scrolling the stage. */
   onGesture?: () => void;
-  obj: Pick<ObjectHandle, "say" | "play" | "playSound" | "id">;
+  obj: Pick<ObjectHandle, "say" | "play" | "playSound" | "id" | "isSpeaking" | "isThinking">;
   /** Quiz first: returns true when the part was taken as a quiz answer. */
   quizAnswer?: (part: AnatomyPartId) => boolean;
   setSource?: (source: string) => void;
@@ -38,6 +50,8 @@ export interface InteractionDeps {
    * (AI off, no brain, failure), and the canned fact is spoken instead. Omit for canned facts only.
    */
   explain?: (region: RegionId) => Promise<boolean>;
+  /** He may take bones out to show them (false: never). */
+  showAndTell?: () => boolean;
 }
 
 export interface PartInteraction {
@@ -47,21 +61,49 @@ export interface PartInteraction {
   dispose(): void;
 }
 
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 export function createPartInteraction(d: InteractionDeps): PartInteraction {
   const factIdx = new Map<RegionId, number>();
   let gestureIdx = 0;
+  let explained = 0;
 
-  const cannedFact = (region: RegionId) => {
+  const cannedFact = (region: RegionId): Promise<void> => {
     const facts = factsOf(region);
     const i = factIdx.get(region) ?? 0;
     factIdx.set(region, i + 1);
     d.setSource?.("Fact");
-    void d.obj.say(facts[i % facts.length]!);
+    return d.obj.say(facts[i % facts.length]!);
   };
   /** The AI explains the part from the catalog facts; the canned fact is the offline fallback. */
-  const speakFact = (region: RegionId) => {
-    if (!d.explain) { cannedFact(region); return; }
-    void d.explain(region).then((ok) => { if (!ok) cannedFact(region); });
+  const speakFact = async (region: RegionId): Promise<void> => {
+    if (!d.explain) { await cannedFact(region); return; }
+    if (!(await d.explain(region))) await cannedFact(region);
+  };
+  /** Resolves once he has stopped talking and thinking (capped at 30 s). */
+  const quiet = async () => {
+    const t0 = Date.now();
+    await sleep(600);
+    while ((d.obj.isSpeaking || d.obj.isThinking) && Date.now() - t0 < 30_000) await sleep(300);
+  };
+
+  /** Show-and-tell: he pulls the bone out, explains it, then puts it back (unless you took it). */
+  const showWhileExplaining = (part: AnatomyPartId): boolean => {
+    const cat = PARTS[part].category;
+    if (cat !== "bone" && cat !== "joint") return false;
+    if (!(d.showAndTell?.() ?? true) || d.store.state.quiz.active || d.store.state.detached.includes(part) || d.scene.isLoose(part)) return false;
+    if (++explained % SHOW_EVERY !== 0 || !d.scene.present(part)) return false;
+    d.obj.playSound("detach", { volume: 0.7 });
+    const t0 = Date.now();
+    void speakFact(part).then(quiet).then(async () => {
+      const left = SHOW_MIN_MS - (Date.now() - t0);
+      if (left > 0) await sleep(left);
+      if (!d.scene.isTemporary(part) || grabbed === part) return;     // the student took it
+      d.obj.play("Nod");
+      await d.scene.putBack(part, 650);
+      d.obj.playSound("attach", { volume: 0.8 });
+    });
+    return true;
   };
 
   const select = (region: RegionId) => {
@@ -70,7 +112,7 @@ export function createPartInteraction(d: InteractionDeps): PartInteraction {
     else d.scene.highlightRegion(region);
     d.obj.play(GESTURES[gestureIdx++ % GESTURES.length]!);
     d.obj.playSound("rattle", { volume: 0.6 });
-    speakFact(region);
+    if (!(isPartId(region) && showWhileExplaining(region))) void speakFact(region);
     d.onSelect?.(region);
   };
 
@@ -111,42 +153,57 @@ export function createPartInteraction(d: InteractionDeps): PartInteraction {
   const unsub = d.store.subscribe((_s, effects) => effects.forEach(apply));
 
   // ---- pointer gestures ----
-  // tap a part: select it | hold a part, drag it away, drop: tear it out | drag: turn him
-  // mouse wheel / trackpad pinch / two-finger pinch: zoom | sideways scroll or Shift+wheel: turn
   const el = d.scene.stage?.element;
-  type Mode = "idle" | "press" | "turn" | "grab" | "pinch";
+  type Mode = "idle" | "press-part" | "press-loose" | "turn" | "carry" | "pinch";
   let mode: Mode = "idle";
-  let down: { x: number; y: number; region: RegionId | null; rot: number; id: number } | null = null;
+  let down: { x: number; y: number; region: RegionId | null; mesh: string | null; rot: number; id: number } | null = null;
+  let grabbed: AnatomyPartId | null = null;
+  let grabOffset = { x: 0, y: 0 };
   let holdTimer: ReturnType<typeof setTimeout> | null = null;
   let ghost: HTMLElement | null = null;
-  let clicked: { region: RegionId | null; at: number } | null = null;
+  let clicked: { region: RegionId | null; mesh: string | null; at: number } | null = null;
   const pointers = new Map<number, { x: number; y: number }>();
   let pinchDist = 0;
   const offClick = d.scene.rt.on("click", (c) => {
     if (c.objectId !== d.obj.id) return;
-    clicked = { region: regionOf(c.part), at: performance.now() };
+    clicked = { region: regionOf(c.part), mesh: c.part, at: performance.now() };
   });
   const local = (e: { clientX: number; clientY: number }) => { const r = el!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const clearHold = () => { if (holdTimer) clearTimeout(holdTimer); holdTimer = null; };
-  const dropGhost = () => { ghost?.remove(); ghost = null; };
-  const showGhost = (part: AnatomyPartId, p: { x: number; y: number }, dist: number) => {
+  const dropGhost = () => { ghost?.remove(); ghost = null; el?.classList.remove("is-carrying"); };
+  const showGhost = (text: string, p: { x: number; y: number }, ready = false) => {
     if (!ghost) {
       ghost = el!.ownerDocument.createElement("div");
       ghost.className = "bonez-ghost";
       ghost.setAttribute("aria-hidden", "true");
       el!.appendChild(ghost);
     }
-    const ready = dist >= DETACH_DRAG_PX;
-    ghost.textContent = d.store.state.detached.includes(part) ? `${labelOf(part)} (already out)` : ready ? `Drop to tear out the ${labelOf(part)}!` : `Drag the ${labelOf(part)} away...`;
+    ghost.textContent = text;
     ghost.classList.toggle("is-ready", ready);
-    ghost.style.transform = `translate(${Math.round(p.x + 14)}px, ${Math.round(p.y - 10)}px)`;
+    ghost.style.transform = `translate(${Math.round(p.x + 18)}px, ${Math.round(p.y - 44)}px)`;
   };
+  const carryHint = (part: AnatomyPartId, p: { x: number; y: number }) => {
+    const back = d.scene.overBody(p.x, p.y);
+    showGhost(back ? `Drop: put the ${labelOf(part)} back` : `Drop anywhere · on Dr. Bonez to put it back`, p, back);
+  };
+  /** Start carrying a part that is already loose (or was just pulled out) under the pointer. */
+  const startCarry = (part: AnatomyPartId, p: { x: number; y: number }, center: { x: number; y: number }) => {
+    clearHold();
+    mode = "carry";
+    grabbed = part;
+    grabOffset = { x: center.x - p.x, y: center.y - p.y };
+    el?.classList.add("is-carrying");
+    d.scene.highlightRegion(part);
+    carryHint(part, p);
+  };
+  const centerOfLoose = (part: AnatomyPartId, fallback: { x: number; y: number }) => d.scene.looseCenter(part) ?? fallback;
   const resetGesture = () => {
     clearHold();
     dropGhost();
-    if (mode === "grab") d.scene.highlightRegion(d.store.state.selectedPart);
+    if (mode === "carry") d.scene.highlightRegion(d.store.state.selectedPart);
     mode = "idle";
     down = null;
+    grabbed = null;
   };
   const pinchSpan = () => {
     const [a, b] = [...pointers.values()];
@@ -161,29 +218,53 @@ export function createPartInteraction(d: InteractionDeps): PartInteraction {
     pointers.set(e.pointerId, p);
     d.onGesture?.();
     // The stage's own pointerdown (on the canvas) fires first and reports what was hit.
-    const hit = clicked && performance.now() - clicked.at < 50 ? clicked.region : null;
+    const hit = clicked && performance.now() - clicked.at < 50 ? clicked : null;
     clicked = null;
     if (pointers.size >= 2) {                      // second finger: pinch zoom replaces whatever started
+      if (mode === "carry" && grabbed) dropAt(grabbed, down ?? p);
       resetGesture();
       mode = "pinch";
       pinchDist = pinchSpan()?.dist ?? 0;
       return;
     }
     try { el!.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
-    down = { ...p, region: hit, rot: d.scene.rotationY, id: e.pointerId };
-    mode = "press";
-    if (hit && isPartId(hit) && !d.store.state.detached.includes(hit)) {
-      const part = hit;
-      holdTimer = setTimeout(() => {
+    const looseHit = d.scene.looseAt(p.x, p.y);
+    if (looseHit) {                                // a part lying around: drag it right away
+      down = { ...p, region: looseHit, mesh: null, rot: d.scene.rotationY, id: e.pointerId };
+      mode = "press-loose";
+      return;
+    }
+    down = { ...p, region: hit?.region ?? null, mesh: hit?.mesh ?? null, rot: d.scene.rotationY, id: e.pointerId };
+    mode = "press-part";
+    const region = down.region;
+    if (region && isPartId(region)) {
+      const part = region;
+      holdTimer = setTimeout(() => {               // held still for 1 s: pull it out
         holdTimer = null;
-        if (mode !== "press" || !down) return;
-        mode = "grab";
-        d.scene.highlightRegion(part);
-        d.obj.playSound("rattle", { volume: 0.35 });
-        (globalThis.navigator as Navigator | undefined)?.vibrate?.(25);
-        showGhost(part, down, 0);
+        if (mode !== "press-part" || !down) return;
+        if (d.store.state.detached.includes(part) || !d.scene.pickUp(part, down.mesh)) {
+          showGhost(d.store.state.detached.includes(part) ? `The ${labelOf(part)} is already out` : `The ${labelOf(part)} is stuck on tight!`, down);
+          return;
+        }
+        d.obj.playSound("detach", { volume: 0.6 });
+        (globalThis.navigator as Navigator | undefined)?.vibrate?.(30);
+        const c = centerOfLoose(part, down);
+        startCarry(part, down, c);
+        d.scene.moveLoose(part, down.x + grabOffset.x, down.y + grabOffset.y);
       }, LONG_PRESS_MS);
     }
+  };
+  /** Finish carrying: on his body it goes back, anywhere else it stays exactly where it was dropped. */
+  const dropAt = (part: AnatomyPartId, p: { x: number; y: number }) => {
+    const inStore = d.store.state.detached.includes(part);
+    if (d.scene.overBody(p.x, p.y)) {
+      if (inStore) d.store.dispatch({ type: "ATTACH_PART", part });
+      else { void d.scene.putBack(part, 300); d.obj.playSound("attach"); }
+      return;
+    }
+    d.scene.keep(part);
+    if (!inStore) d.store.dispatch({ type: "DETACH_PART", part });
+    else d.obj.playSound("rattle", { volume: 0.3 });
   };
   const onMove = (e: PointerEvent) => {
     if (!pointers.has(e.pointerId)) return;
@@ -196,26 +277,31 @@ export function createPartInteraction(d: InteractionDeps): PartInteraction {
     }
     if (!down || e.pointerId !== down.id) return;
     const dx = p.x - down.x, dy = p.y - down.y;
-    const dist = Math.hypot(dx, dy);
-    if (mode === "press" && dist > MOVE_SLOP_PX) { clearHold(); mode = "turn"; }
+    const moved = Math.hypot(dx, dy) > MOVE_SLOP_PX;
+    if (mode === "press-loose" && moved && down.region && isPartId(down.region)) startCarry(down.region, down, centerOfLoose(down.region, down));
+    else if (mode === "press-part" && moved) { clearHold(); mode = "turn"; }
     if (mode === "turn") d.store.dispatch({ type: "SET_ROTATION", radians: down.rot + dx * SPIN_PER_PX });
-    else if (mode === "grab" && down.region && isPartId(down.region)) showGhost(down.region, p, dist);
+    else if (mode === "carry" && grabbed) {
+      d.scene.moveLoose(grabbed, p.x + grabOffset.x, p.y + grabOffset.y);
+      carryHint(grabbed, p);
+    }
   };
   const onUp = (e: PointerEvent) => {
     pointers.delete(e.pointerId);
     if (mode === "pinch") { if (pointers.size < 2) resetGesture(); return; }
     if (!down || e.pointerId !== down.id) return;
     const p = local(e);
-    const dist = Math.hypot(p.x - down.x, p.y - down.y);
     const region = down.region;
-    const was = mode;
+    const was = mode, part = grabbed;
     resetGesture();
-    if (was === "press" && region) { select(region); return; }
-    if (was === "grab" && region && isPartId(region) && dist >= DETACH_DRAG_PX && !d.store.state.detached.includes(region)) {
-      d.store.dispatch({ type: "DETACH_PART", part: region });
-    }
+    if ((was === "press-part" || was === "press-loose") && region) { select(region); return; }
+    if (was === "carry" && part) dropAt(part, p);
   };
-  const onCancel = (e: PointerEvent) => { pointers.delete(e.pointerId); resetGesture(); };
+  const onCancel = (e: PointerEvent) => {
+    pointers.delete(e.pointerId);
+    if (mode === "carry" && grabbed && down) dropAt(grabbed, down);
+    resetGesture();
+  };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     d.onGesture?.();
@@ -229,9 +315,11 @@ export function createPartInteraction(d: InteractionDeps): PartInteraction {
     }
     d.scene.zoomAt(Math.exp(-Math.max(-120, Math.min(120, dy)) * WHEEL_ZOOM_PER_PX), local(e));
   };
+  const noMenu = (e: Event) => e.preventDefault();  // long press on phones must not open a menu
   el?.addEventListener("pointerdown", onDown);
   el?.addEventListener("pointermove", onMove);
   el?.addEventListener("wheel", onWheel, { passive: false });
+  el?.addEventListener("contextmenu", noMenu);
   globalThis.addEventListener?.("pointerup", onUp);
   globalThis.addEventListener?.("pointercancel", onCancel);
 
@@ -243,6 +331,7 @@ export function createPartInteraction(d: InteractionDeps): PartInteraction {
       el?.removeEventListener("pointerdown", onDown);
       el?.removeEventListener("pointermove", onMove);
       el?.removeEventListener("wheel", onWheel);
+      el?.removeEventListener("contextmenu", noMenu);
       globalThis.removeEventListener?.("pointerup", onUp);
       globalThis.removeEventListener?.("pointercancel", onCancel);
     },

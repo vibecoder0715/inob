@@ -220,9 +220,26 @@ export function meshesOf(region: RegionId, modelParts: readonly string[]): strin
   return modelParts.filter((p) => regionOf(p) === region);
 }
 
+/**
+ * Armature bones that share a part's name. The scanner lists them as parts, but moving one moves
+ * everything it carries (the "spine" bone holds the whole upper body: that is how a pulled-out
+ * spine took his head and arms with it), so they are never highlighted, faded, or popped out.
+ */
+export const RIG_BONES: ReadonlySet<string> = new Set(["spine"]);
+/** Parts whose canonical name is a rig bone pop out this mesh instead. */
+const DETACH_MESH: Partial<Record<AnatomyPartId, string>> = { spine: "spine__lumbar" };
+
 /** The one mesh that pops out for a part: the canonical (left) mesh when present. */
 export function detachMeshOf(part: AnatomyPartId, modelParts: readonly string[]): string | null {
-  return modelParts.includes(part) ? part : meshesOf(part, modelParts)[0] ?? null;
+  const special = DETACH_MESH[part];
+  if (special && modelParts.includes(special)) return special;
+  return modelParts.includes(part) && !RIG_BONES.has(part) ? part : meshesOf(part, modelParts).find((m) => !RIG_BONES.has(m)) ?? null;
+}
+
+/** The mesh to pull out when the student grabs `hit` on the model (the side they grabbed). */
+export function grabMeshOf(part: AnatomyPartId, hit: string | null, modelParts: readonly string[]): string | null {
+  if (hit && !RIG_BONES.has(hit) && regionOf(hit) === part && modelParts.includes(hit)) return hit;
+  return detachMeshOf(part, modelParts);
 }
 
 export function labelOf(region: RegionId): string {

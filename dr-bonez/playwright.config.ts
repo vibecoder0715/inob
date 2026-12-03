@@ -14,5 +14,5 @@ export default defineConfig({
     launchOptions: { args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1400, height: 860 } } }],
-  webServer: { command: `npx vite --port ${PORT} --strictPort`, cwd: import.meta.dirname, url: `http://localhost:${PORT}`, reuseExistingServer: true, timeout: 120_000 },
+  webServer: { command: `npx vite --port ${PORT} --strictPort`, cwd: import.meta.dirname, url: `http://localhost:${PORT}`, reuseExistingServer: true, timeout: 120_000, env: { BONEZ_SERVICES: "off" } },
 });

@@ -1,38 +1,59 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { HOME_PLACEMENT, ZOOM_MAX, ZOOM_MIN, nearestTurn, placedSlot, trayShiftedSlot, zoomPlacement } from "../src/scene-controller.ts";
+import { nearestTurn } from "../src/scene-controller.ts";
+import { HOME_PLACEMENT, ZOOM_MIN, bodyRect, fitPlacement, keepInside, maxFitZoom, safeRect, slotFor, spotBeside, zoomAround, type Placement } from "../src/stage-fit.ts";
 import { clampWindow } from "../src/float-window.ts";
 
-const W = 1200, H = 800;
+// PC landscape, phone portrait, phone landscape, tablet
+const SCREENS = [
+  { w: 1400, h: 860, bottom: 80 }, { w: 390, h: 760, bottom: 70 }, { w: 760, h: 360, bottom: 60 }, { w: 820, h: 1180, bottom: 80 },
+];
+const inside = (r: { x: number; y: number; w: number; h: number }, s: { x: number; y: number; w: number; h: number }) =>
+  r.x >= s.x - 1e-6 && r.y >= s.y - 1e-6 && r.x + r.w <= s.x + s.w + 1e-6 && r.y + r.h <= s.y + s.h + 1e-6;
+const placement = fc.record({ z: fc.double({ min: -5, max: 20, noNaN: true }), fx: fc.double({ min: -5, max: 5, noNaN: true }), fy: fc.double({ min: -5, max: 5, noNaN: true }) });
 
-describe("placement", () => {
-  it("home placement is the plain tray slot", () => {
-    expect(placedSlot(W, H, { ...HOME_PLACEMENT })).toEqual(trayShiftedSlot(W, H, 0));
+describe("stage fit: his whole body stays on screen", () => {
+  it("any placement, once fitted, keeps the body (with raised hands) inside the safe area on every screen", () => {
+    fc.assert(fc.property(fc.constantFrom(...SCREENS), placement, (sc, p) => {
+      const safe = safeRect(sc.w, sc.h, { top: 10, right: 10, bottom: sc.bottom, left: 10 });
+      const f = fitPlacement(p, safe);
+      expect(inside(bodyRect(f, safe), safe)).toBe(true);
+      expect(fitPlacement(f, safe)).toEqual(f);                       // idempotent
+    }), { numRuns: 400 });
   });
-  it("zooming keeps the focal point still and stays inside the zoom limits", () => {
-    fc.assert(fc.property(
-      fc.double({ min: 0.5, max: 2, noNaN: true }), fc.double({ min: 300, max: 900, noNaN: true }), fc.double({ min: 250, max: 550, noNaN: true }),
-      (factor, fxp, fyp) => {
-        const p = zoomPlacement({ ...HOME_PLACEMENT }, factor, W, H, { x: fxp, y: fyp });
-        expect(p.z).toBeGreaterThanOrEqual(ZOOM_MIN);
-        expect(p.z).toBeLessThanOrEqual(ZOOM_MAX);
-        // the slot point that was under the focal point is still under it (when not clamped)
-        const a = placedSlot(W, H, HOME_PLACEMENT), b = placedSlot(W, H, p);
-        const u = (fxp - a.x) / a.w, v = (fyp - a.y) / a.h;
-        expect(b.x + u * b.w).toBeCloseTo(fxp, 6);
-        expect(b.y + v * b.h).toBeCloseTo(fyp, 6);
+  it("zooming in and out never pushes him off screen, and stays within the size limits", () => {
+    fc.assert(fc.property(fc.constantFrom(...SCREENS), fc.array(fc.double({ min: 0.2, max: 5, noNaN: true }), { maxLength: 12 }),
+      fc.double({ min: 0, max: 1, noNaN: true }), fc.double({ min: 0, max: 1, noNaN: true }), (sc, factors, u, v) => {
+        const safe = safeRect(sc.w, sc.h, { top: 10, right: 10, bottom: sc.bottom, left: 10 });
+        let p: Placement = fitPlacement({ ...HOME_PLACEMENT }, safe);
+        for (const f of factors) {
+          p = zoomAround(p, f, safe, { x: u * sc.w, y: v * sc.h });
+          expect(p.z).toBeGreaterThanOrEqual(ZOOM_MIN - 1e-9);
+          expect(p.z).toBeLessThanOrEqual(maxFitZoom(safe) + 1e-9);
+          expect(inside(bodyRect(p, safe), safe)).toBe(true);
+        }
       }), { numRuns: 300 });
   });
-  it("zoom in then out by the same factor returns home", () => {
-    const f = { x: 700, y: 300 };
-    const p = zoomPlacement(zoomPlacement({ ...HOME_PLACEMENT }, 1.6, W, H, f), 1 / 1.6, W, H, f);
-    expect(p.z).toBeCloseTo(1);
-    expect(p.fx).toBeCloseTo(0);
-    expect(p.fy).toBeCloseTo(0);
+  it("the slot draws the body box: feet just above the box bottom, body 85% of the slot height", () => {
+    const safe = safeRect(1400, 860, { top: 10, right: 10, bottom: 80, left: 10 });
+    const p = fitPlacement({ z: 1.3, fx: 0.1, fy: -0.05 }, safe);
+    const s = slotFor(p, safe), b = bodyRect(p, safe);
+    expect(s.y + 0.95 * s.h + 0.02 * 0.85 * s.h).toBeCloseTo(b.y + b.h, 6);
+    expect(0.85 * s.h * (1 + 0.14)).toBeCloseTo(b.h, 6);
   });
-  it("ignores bad factors", () => {
-    const p = { ...HOME_PLACEMENT };
-    for (const f of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) expect(zoomPlacement(p, f, W, H)).toBe(p);
+  it("ignores bad zoom factors", () => {
+    const safe = safeRect(1400, 860, { top: 10, right: 10, bottom: 80, left: 10 });
+    const p = fitPlacement({ ...HOME_PLACEMENT }, safe);
+    for (const f of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) expect(zoomAround(p, f, safe)).toBe(p);
+  });
+  it("parts popped out from the list land beside him, on screen", () => {
+    fc.assert(fc.property(fc.constantFrom(...SCREENS), fc.integer({ min: 0, max: 20 }), (sc, slot) => {
+      const safe = safeRect(sc.w, sc.h, { top: 10, right: 10, bottom: sc.bottom, left: 10 });
+      const body = bodyRect(fitPlacement({ ...HOME_PLACEMENT }, safe), safe);
+      const p = spotBeside(body, slot, safe);
+      expect(inside({ x: p.x - 25, y: p.y - 25, w: 50, h: 50 }, safe)).toBe(true);
+    }), { numRuns: 200 });
+    expect(keepInside({ x: -100, y: 5000 }, 40, 40, { x: 0, y: 0, w: 300, h: 300 })).toEqual({ x: 20, y: 280 });
   });
   it("nearestTurn never turns more than half a circle", () => {
     fc.assert(fc.property(fc.double({ min: -20, max: 20, noNaN: true }), fc.double({ min: -20, max: 20, noNaN: true }), (t, ref) => {

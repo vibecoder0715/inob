@@ -9,7 +9,7 @@ import type { Callout } from "./bone-catalog.ts";
 
 export interface Size { w: number; h: number }
 export interface BubblePlacement {
-  x: number; y: number; side: "right" | "left";
+  x: number; y: number; side: "right" | "left" | "top" | "bottom";
   /** Where the bubble's edge meets the tail, and the point on the head the tail aims at (Stage_Pixels). */
   tailX: number; tailY: number; aimX: number; aimY: number;
 }
@@ -67,7 +67,18 @@ export function placeBubble(anchor: StageRect | null, bubble: Size, stage: Size,
   const gap = 18 + SPIKE_REACH;
   const rightX = a.x + a.w + gap;
   const leftX = a.x - gap - bubble.w;
-  const side: "right" | "left" = rightX + bubble.w <= stage.w - margin || leftX < margin ? "right" : "left";
+  const fitsRight = rightX + bubble.w <= stage.w - margin, fitsLeft = leftX >= margin;
+  const clampV = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(Math.max(lo, hi), v));
+  // Narrow screens (phones): no room beside the head, so the bubble goes above it (or below).
+  const aboveY = a.y - gap - bubble.h, belowY = a.y + a.h + gap;
+  if (!fitsRight && !fitsLeft && (aboveY >= margin || belowY + bubble.h <= stage.h - margin)) {
+    const x = clampV(a.x + a.w / 2 - bubble.w / 2, margin, stage.w - margin - bubble.w);
+    const up = aboveY >= margin;
+    const y = up ? aboveY : belowY;
+    const aimX = a.x + a.w / 2;
+    return { x, y, side: up ? "top" : "bottom", tailX: clampV(aimX, x + 14, x + bubble.w - 14), tailY: up ? y + bubble.h : y, aimX, aimY: up ? a.y + a.h * 0.15 : a.y + a.h * 0.85 };
+  }
+  const side: "right" | "left" = fitsRight || !fitsLeft ? "right" : "left";
   const rawX = side === "right" ? rightX : leftX;
   const rawY = a.y - bubble.h * 0.55;
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(Math.max(lo, hi), v));
@@ -125,6 +136,8 @@ export interface BubbleOverlay {
   /** Show a line right away (before or instead of speech). */
   show(text: string, source?: string): void;
   setSource(source: string): void;
+  /** A line is coming but its voice is still rendering: show "..." until the words arrive. */
+  waiting(): void;
   setCallouts(callouts: readonly Callout[] | null): void;
   setEnabled(on: boolean): void;
   hide(): void;
@@ -273,6 +286,12 @@ export function createBubbleOverlay(d: BubbleDeps): BubbleOverlay {
       renderSentences();
     },
     setSource(source) { pill.textContent = source; },
+    waiting() {
+      if (aiActive) return;
+      utterance = null;                     // the next subtitle starts a fresh bubble
+      sentences = [];
+      render([], true);
+    },
     setCallouts(list) {
       for (const c of callouts) { c.card.remove(); c.line.remove(); c.dot.remove(); }
       callouts = (list ?? []).map((c) => {

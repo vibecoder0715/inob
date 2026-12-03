@@ -15,7 +15,7 @@ export const MOVES: readonly { id: MoveId; label: string }[] = [
   { id: "wave", label: "Wave" },
 ];
 
-/** Stage widths per second. */
+/** Safe-area widths per second. */
 export const WALK_SPEED = 0.2;
 /** How far he may walk each way from home (share of the stage width). */
 export const WALK_LIMIT = 0.3;
@@ -30,6 +30,8 @@ const CLIP: Partial<Record<MoveId, string>> = { dance: "Dance", look: "LookAroun
 
 export interface DirectorScene {
   offsetX(): number;
+  /** How far he may walk each way right now (stays on screen). */
+  walkRange(): [number, number];
   slideTo(fx: number, ms: number): Promise<boolean>;
   stopSlide(): void;
   face(radians: number | null): void;
@@ -59,11 +61,17 @@ export interface MotionDirector {
   dispose(): void;
 }
 
-/** A walk target at least 0.12 stage widths from `from`, inside the limits. Pure. */
-export function walkTarget(from: number, r: number): number {
-  let t = (r * 2 - 1) * WALK_LIMIT;
-  if (Math.abs(t - from) < 0.12) t = from > 0 ? from - 0.22 : from + 0.22;
-  return Math.max(-WALK_LIMIT, Math.min(WALK_LIMIT, t));
+/**
+ * A walk target inside `range` (what fits on screen right now, capped at WALK_LIMIT), preferably
+ * at least a third of the range away from `from`. Pure.
+ */
+export function walkTarget(from: number, r: number, range: readonly [number, number] = [-WALK_LIMIT, WALK_LIMIT]): number {
+  const lo = Math.max(-WALK_LIMIT, Math.min(range[0], range[1])), hi = Math.min(WALK_LIMIT, Math.max(range[0], range[1]));
+  if (hi - lo < 1e-6) return lo;
+  let t = lo + r * (hi - lo);
+  const min = (hi - lo) / 3;
+  if (Math.abs(t - from) < min) t = from - lo > hi - from ? from - min : from + min;
+  return Math.max(lo, Math.min(hi, t));
 }
 
 /** What he does when he wanders: mostly walks, sometimes something sillier. Pure. */
@@ -121,7 +129,7 @@ export function createMotionDirector(d: DirectorDeps): MotionDirector {
     busy = true;
     try {
       switch (move) {
-        case "walk": await walkTo(walkTarget(d.scene.offsetX(), random()), my); break;
+        case "walk": await walkTo(walkTarget(d.scene.offsetX(), random(), d.scene.walkRange()), my); break;
         case "home": await walkTo(0, my); break;
         case "turn": await turnAround(my); break;
         default: {

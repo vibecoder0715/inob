@@ -38,8 +38,9 @@ ai:
     - patellar_tendon
     - achilles_tendon
     - shoulder_ligament
-# GPT-SoVITS clones the voice in voice/ref.wav (built by `npm run make:voice`); start the server with
-# scripts/start-voice.ps1. When it is not running, the browser voice below speaks instead.
+# GPT-SoVITS clones the voice in voice/ref.wav (built by `npm run make:voice`). `npm run dev` starts
+# the server by itself. The app speaks ONLY this voice (src/bonez-voice.ts): when the server is down
+# his lines show as text. The browser fallback below is kept for other apps that load this object.
 voice:
   provider: gpt-sovits
   base_url: http://127.0.0.1:9880

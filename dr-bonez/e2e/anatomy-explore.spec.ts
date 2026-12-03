@@ -83,12 +83,14 @@ test("AI on but the brain is unreachable: seamless offline fallback", async ({ a
 type Handle = { bounds(p: string): { x: number; y: number; w: number; h: number } | null; zoom(): number; offsetX(): number; pick(x: number, y: number): string | null };
 const handle = <T>(page: import("@playwright/test").Page, fn: (b: Handle) => T) => page.evaluate(fn as never) as Promise<T>;
 
-test("hold a bone, drag it away, drop: it tears out; a plain drag turns him", async ({ app: page }) => {
+type B = Handle & { body(): { x: number; y: number; w: number; h: number } | null; loose(p: string): boolean };
+const bz = <T>(page: import("@playwright/test").Page, fn: (b: B) => T) => page.evaluate(`(${fn.toString()})(window.__bonez)`) as Promise<T>;
+
+test("hold a bone 1 s to pull it out, drop it exactly there, drag it again, and drop it back on him", async ({ app: page }) => {
   await openBonez(page);
   const stage = (await page.locator("#stage").boundingBox())!;
   // a point where the femur itself (not a muscle strand over it) is the visible surface
-  const hit = (await page.evaluate(() => {
-    const b = (window as unknown as { __bonez: Handle }).__bonez;
+  const hit = (await bz(page, (b) => {
     const r = b.bounds("femur")!;
     for (let j = 2; j < 10; j++) for (let i = 1; i < 6; i++) {
       const x = r.x + (r.w * i) / 6, y = r.y + (r.h * j) / 12;
@@ -97,23 +99,73 @@ test("hold a bone, drag it away, drop: it tears out; a plain drag turns him", as
     return null;
   }))!;
   expect(hit).not.toBeNull();
-  const x = stage.x + hit.x, y = stage.y + hit.y;
-  await page.mouse.move(x, y);
+  // holding less than 1 s and moving turns him; nothing comes out
+  const rot0 = (await state(page)).rotationY;
+  await page.mouse.move(stage.x + hit.x, stage.y + hit.y);
   await page.mouse.down();
-  await page.waitForTimeout(650);                                   // long press grabs it
-  await expect(page.locator(".bonez-ghost")).toContainText("Femur");
-  await page.mouse.move(x + 160, y - 40, { steps: 10 });
-  await expect(page.locator(".bonez-ghost.is-ready")).toBeVisible();
+  await page.waitForTimeout(150);                                   // well under 1 s (the software GPU adds latency)
+  await page.mouse.move(stage.x + hit.x + 120, stage.y + hit.y, { steps: 3 });
+  await page.mouse.up();
+  expect((await state(page)).rotationY).not.toBeCloseTo(rot0);
+  expect(await bz(page, (b) => b.loose("femur"))).toBe(false);
+  // face front again, then a real long press
+  await openControls(page, "Views");
+  await page.locator("button[data-view=front]").click();
+  await page.getByRole("button", { name: "Close Controls" }).click();
+  await expect.poll(async () => (await state(page)).rotationY).toBeCloseTo(0);
+  await page.waitForTimeout(1200);
+  const hit2 = (await bz(page, (b) => {
+    const r = b.bounds("femur")!;
+    for (let j = 2; j < 10; j++) for (let i = 1; i < 6; i++) {
+      const x = r.x + (r.w * i) / 6, y = r.y + (r.h * j) / 12;
+      if (b.pick(x, y) === "femur") return { x, y };
+    }
+    return null;
+  }))!;
+  await page.mouse.move(stage.x + hit2.x, stage.y + hit2.y);
+  await page.mouse.down();
+  await page.waitForTimeout(1200);                                  // 1 s hold grabs it
+  await expect(page.locator(".bonez-ghost")).toContainText("put the Femur back");     // still over him
+  const drop = { x: 260, y: 320 };
+  await page.mouse.move(stage.x + drop.x, stage.y + drop.y, { steps: 12 });
+  await expect(page.locator(".bonez-ghost")).toContainText("Drop anywhere");
   await page.mouse.up();
   await expect.poll(async () => (await state(page)).detached).toEqual(["femur"]);
-  // a quick drag turns him instead
-  const before = (await state(page)).rotationY;
-  await page.mouse.move(stage.x + stage.width * 0.5, stage.y + stage.height * 0.5);
+  // it stays where it was dropped (its center is near the drop point, not in a tray)
+  const at = (await bz(page, (b) => b.bounds("femur")))!;
+  expect(Math.abs(at.x + at.w / 2 - drop.x)).toBeLessThan(90);
+  expect(Math.abs(at.y + at.h / 2 - drop.y)).toBeLessThan(140);
+  // drag it somewhere else
+  const c = { x: at.x + at.w / 2, y: at.y + at.h / 2 };
+  await page.mouse.move(stage.x + c.x, stage.y + c.y);
   await page.mouse.down();
-  await page.mouse.move(stage.x + stage.width * 0.5 + 120, stage.y + stage.height * 0.5, { steps: 6 });
+  await page.mouse.move(stage.x + stage.width - 260, stage.y + 300, { steps: 10 });
   await page.mouse.up();
-  expect((await state(page)).rotationY).not.toBeCloseTo(before);
+  const at2 = (await bz(page, (b) => b.bounds("femur")))!;
+  expect(at2.x + at2.w / 2).toBeGreaterThan(stage.width / 2 + 200);
   expect((await state(page)).detached).toEqual(["femur"]);
+  // and drop it back on him: it goes home
+  const body = (await bz(page, (b) => b.body()))!;
+  await page.mouse.move(stage.x + at2.x + at2.w / 2, stage.y + at2.y + at2.h / 2);
+  await page.mouse.down();
+  await page.mouse.move(stage.x + body.x + body.w / 2, stage.y + body.y + body.h * 0.6, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(async () => (await state(page)).detached).toEqual([]);
+  await expect.poll(() => bz(page, (b) => b.loose("femur"))).toBe(false);
+});
+
+test("his whole body stays on screen when zoomed all the way in", async ({ app: page }) => {
+  await openBonez(page);
+  const vp = page.viewportSize()!;
+  await page.mouse.move(vp.width / 2, 120);
+  for (let i = 0; i < 15; i++) await page.mouse.wheel(0, -400);
+  await page.waitForTimeout(800);
+  const b = (await bz(page, (x) => x.body()))!;
+  const dock = (await page.locator(".bz-dock").boundingBox())!;
+  expect(b.y).toBeGreaterThan(0.5);
+  expect(b.x).toBeGreaterThan(0.5);
+  expect(b.x + b.w).toBeLessThan(vp.width - 0.5);
+  expect(b.y + b.h).toBeLessThanOrEqual(dock.y + 4);
 });
 
 test("scrolling makes him bigger and smaller; sideways scroll turns him", async ({ app: page }) => {

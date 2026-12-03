@@ -18,6 +18,10 @@ describe("placeBubble", () => {
     expect(p.tailY).toBeLessThanOrEqual(p.y + 100);
   });
   it("flips left near the right edge and always stays inside the stage", () => {
+    const phone = placeBubble({ x: 150, y: 300, w: 90, h: 100 }, { w: 240, h: 90 }, { w: 390, h: 800 });
+    expect(phone.side).toBe("top");
+    expect(phone.y + 90).toBeLessThanOrEqual(300);
+    expect(phone.x).toBeGreaterThanOrEqual(12 + SPIKE_REACH);
     const p = placeBubble({ x: 700, y: 5, w: 80, h: 90 }, { w: 260, h: 100 }, STAGE);
     expect(p.side).toBe("left");
     expect(p.tailX).toBe(p.x + 260);

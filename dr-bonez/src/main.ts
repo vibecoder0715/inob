@@ -1,14 +1,15 @@
 // Dr. Bonez entry point: wires the pure anatomy store to the stage, the bubble, the quiz, the
 // studio UI, chat + mic, and the AI with a seamless offline fallback.
-import { WebSpeechStt, isWebSpeechSttSupported } from "@inob/adapters/stt";
-import { systemClock } from "@inob/runtime";
+import { splitSentences, systemClock } from "@inob/runtime";
+import { createVoiceInput } from "./voice-input.ts";
 import "@fontsource/creepster/400.css";
 import "@fontsource/chewy/400.css";
 import "./styles.css";
 import { FOCUS_VIEWS, LINES, PARTS, anatomyKnowledge, isPartId, labelOf, regionOf, type AnatomyPartId, type FocusViewId, type RegionId } from "./bone-catalog.ts";
 import { contextLines, createAnatomyStore } from "./anatomy-store.ts";
 import { classifyUserInput, findParts, isCommand, offlineReply, type UserIntent } from "./offline-matcher.ts";
-import { bootScene } from "./scene-controller.ts";
+import { OBJECT_ID, bootScene } from "./scene-controller.ts";
+import { createBonezVoice } from "./bonez-voice.ts";
 import { createBubbleOverlay } from "./bubble-overlay.ts";
 import { createQuizController } from "./quiz-controller.ts";
 import { createPartInteraction } from "./part-interaction.ts";
@@ -56,9 +57,17 @@ async function main(): Promise<void> {
 
   const reduced = () => ui.settings.reducedMotion || !!prefersReduced?.matches;
   let quiz: ReturnType<typeof createQuizController> | null = null;
-  const scene = await bootScene(ui.stageHost, { features: { ai: settings.ai, tts: settings.tts, mic: true, camera: false }, reducedMotion: reduced });
+  // His only voice is the cloned GPT-SoVITS one (never a robotic browser voice); lines show as text while it renders.
+  const voice = createBonezVoice("/api", OBJECT_ID);
+  const scene = await bootScene(ui.stageHost, { features: { ai: settings.ai, tts: settings.tts, mic: true, camera: false }, reducedMotion: reduced, transports: { tts: voice.tts } });
   const { rt, obj } = scene;
   ui.setBusy(null);
+  // He stays out from under the chat dock (and everything else at the edges) on PC and phone.
+  scene.setInsets(() => {
+    const s = ui.stageHost.getBoundingClientRect(), d = ui.dock.getBoundingClientRect();
+    const narrow = s.width < 700;
+    return { top: narrow ? 64 : 14, left: 10, right: 10, bottom: Math.max(12, s.bottom - d.top + 12) };
+  });
 
   const bubble = createBubbleOverlay({
     host: ui.stageHost, rt, objectId: obj.id,
@@ -68,6 +77,9 @@ async function main(): Promise<void> {
   });
   bubble.setEnabled(settings.captions);
   const setSource = (s: string) => bubble.setSource(s);
+  // While his voice renders (a few seconds per line) the bubble shows "..." so he never seems frozen.
+  const say0 = obj.say.bind(obj);
+  obj.say = (text, o) => { if (rt.features.tts) bubble.waiting(); return say0(text, o); };
 
   quiz = createQuizController({
     store, rt, obj, clock: systemClock, setSource,
@@ -78,7 +90,7 @@ async function main(): Promise<void> {
   const director = createMotionDirector({
     scene, obj, clock: systemClock,
     turnBy: (delta) => store.dispatch({ type: "SET_ROTATION", radians: store.state.rotationY + delta }),
-    canWalk: () => scene.freeView && !store.state.detached.length,
+    canWalk: () => scene.freeView,
     canWander: () => ui.settings.wander && !reduced() && !store.state.quiz.active && !ui.controls.element.matches(".is-dragging") && document.visibilityState === "visible",
   });
   director.setWander(settings.wander);
@@ -100,6 +112,7 @@ async function main(): Promise<void> {
     quizAnswer: (p) => quiz!.answerPart(p),
     setCallouts: (v) => bubble.setCallouts(FOCUS_VIEWS[v].callouts ?? null),
     explain: (r) => explain(r),
+    showAndTell: () => !reduced(),
   });
 
   // Views also speak their line.
@@ -180,20 +193,14 @@ async function main(): Promise<void> {
   };
   later.send = (t) => void handleText(t, "You");
 
-  // ---- mic (explicit click only) ----
-  let stopMic: (() => void) | null = null;
-  later.mic = async (on) => {
-    if (!on) { stopMic?.(); stopMic = null; ui.setMicState(false); return; }
-    if (!isWebSpeechSttSupported()) { ui.setMicState(false, "Voice input is not supported in this browser. Type instead!"); return; }
-    try {
-      stopMic = await rt.attachMic(new WebSpeechStt("en-US"), { target: obj.id, muteWhileSpeaking: true });
-      ui.setMicState(true);
-    } catch {
-      ui.setMicState(false, "Microphone blocked. Type your question instead!");
-    }
-  };
+  // ---- mic (explicit click only): browser speech, or local Whisper when the browser cannot ----
+  const voiceIn = createVoiceInput({
+    rt, target: obj.id,
+    onStatus: (s) => ui.setMicState(s.on, s.note),
+    onPartial: (t) => ui.setPartial(t),
+  });
+  later.mic = (on) => { director.noteActivity(); void voiceIn.setOn(on); };
   rt.on("user_voice", (m) => { ui.setPartial(""); void handleText(m.text, "You (voice)"); });
-  rt.on("user_voice_partial", (m) => ui.setPartial(m.text));
 
   // ---- live settings ----
   later.settings = (s) => {
@@ -208,9 +215,12 @@ async function main(): Promise<void> {
   // ---- go ----
   setSource("Fact");
   obj.play("Wave");
-  void obj.say(LINES.greet);
+  // Render his most common lines in the background after the greeting, so they play instantly later.
+  const common = [...LINES.correct, LINES.wrong, LINES.quizStart, LINES.quizStopped, LINES.hush, LINES.allBack, LINES.unclear, LINES.fallback];
+  void obj.say(LINES.greet).then(() => { if (rt.features.tts) void voice.warm(common.flatMap((l) => splitSentences(l).map((s) => s.speech))); });
 
   // Debug/test handle (read-only views plus the same entry points the UI uses).
+  if (params.has("debug")) (globalThis as Record<string, unknown>)["__bonezRender"] = obj.render;
   (globalThis as Record<string, unknown>)["__bonez"] = {
     state: () => store.state,
     parts: () => scene.meshes.slice(),
@@ -218,6 +228,9 @@ async function main(): Promise<void> {
     bounds: (p: string) => obj.render.getPartScreenBounds?.(p) ?? null,
     pick: (x: number, y: number) => obj.render.pick(x, y).part,
     zoom: () => scene.zoom,
+    resetZoom: () => scene.zoomAt(1 / scene.zoom),
+    body: () => obj.render.getScreenBounds(),
+    loose: (p: string) => (isPartId(p) ? scene.isLoose(p) : false),
     offsetX: () => scene.offsetX(),
     move: (m: MoveId) => director.run(m),
   };

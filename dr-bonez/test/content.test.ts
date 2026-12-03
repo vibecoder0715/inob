@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { REMOVED_KEYS, sanitize } from "@inob/core";
 import { validateFolder } from "@inob/scan";
-import { EXTRA_REGIONS, FOCUS_VIEWS, LINES, PARTS, PART_IDS, QUIZ_BANK, anatomyKnowledge, detachMeshOf, meshesOf, regionOf } from "../src/bone-catalog.ts";
+import { EXTRA_REGIONS, FOCUS_VIEWS, LINES, PARTS, PART_IDS, QUIZ_BANK, anatomyKnowledge, detachMeshOf, meshesOf, regionOf, RIG_BONES } from "../src/bone-catalog.ts";
 import { SYSTEM_MAX_CHARS } from "@inob/core";
 import { OBJECT_DIR, loadConfig, loadManifest, persona } from "./helpers.ts";
 
@@ -36,8 +36,12 @@ describe("dr-bonez object folder", () => {
     const names = m.parts.map((p) => p.name);
     for (const id of PART_IDS) {
       expect(names).toContain(id);
-      expect(detachMeshOf(id, names)).toBe(id);
+      const mesh = detachMeshOf(id, names);
+      expect(mesh).not.toBeNull();
+      expect(regionOf(mesh)).toBe(id);
+      expect(RIG_BONES.has(mesh!)).toBe(false);        // never the armature bone (it carries the upper body)
     }
+    expect(detachMeshOf("spine", names)).toBe("spine__lumbar");
     for (const id of loadConfig().ai?.parts ?? []) expect(names).toContain(id);
     expect(m.model_type).toBe("vrm");
     expect(m.expressions).toEqual(expect.arrayContaining(["aa", "ih", "ou", "happy", "surprised", "angry"]));
