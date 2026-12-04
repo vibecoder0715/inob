@@ -7,8 +7,9 @@ export { runBrainChain, resolveEntry, resolveSecret, resolveSecretPool, ollamaMo
 export { loadEnvFile, isCloudMode } from "./env.js";
 export { warmOllama, ollamaTargets, WARMUP_TIMEOUT_MS } from "./warmup.js";
 export { synthesize, TtsError, TTS_TIMEOUT_MS, DEFAULT_URLS, type Synthesized } from "./tts-upstream.js";
+export { transcribeWithGemini, hasServerStt, SttUpstreamError, STT_MODEL, STT_TIMEOUT_MS, type SttUpstreamDeps } from "./stt-upstream.js";
 export { MemoryRateStore, checkLimits, DEFAULT_LIMITS, type RateStore, type Limits } from "./rate-limiter.js";
 export { originAllowed, corsHeaders, type CorsOptions } from "./cors.js";
-export { LlmBody, TtsBody } from "./schema.js";
+export { LlmBody, TtsBody, SttBody, MAX_BODY_BYTES, MAX_STT_BODY_BYTES } from "./schema.js";
 export * from "./types.js";
 export { PRESETS } from "@inob/adapters/llm";

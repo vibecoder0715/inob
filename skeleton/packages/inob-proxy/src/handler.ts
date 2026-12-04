@@ -8,12 +8,13 @@
 //   POST /tts   { objectId, text, voiceOverride? }                    -> audio bytes
 import { effectiveAi } from "@inob/core";
 import { isLocalUrl, sseEncode, defaultFetch, type FetchLike } from "@inob/adapters/llm";
-import { LlmBody, TtsBody, MAX_MESSAGE_CHARS, MAX_BODY_BYTES } from "./schema.js";
+import { LlmBody, TtsBody, SttBody, MAX_MESSAGE_CHARS, MAX_BODY_BYTES, MAX_STT_BODY_BYTES } from "./schema.js";
 import { MemoryRateStore, checkLimits, DEFAULT_LIMITS, type RateStore, type Limits } from "./rate-limiter.js";
 import { corsHeaders, originAllowed, type CorsOptions } from "./cors.js";
 import { runBrainChain } from "./brain-chain.js";
 import { isCloudMode } from "./env.js";
 import { synthesize, TtsError } from "./tts-upstream.js";
+import { hasServerStt, transcribeWithGemini, SttUpstreamError } from "./stt-upstream.js";
 import { VoiceRefError, type ObjectRegistry } from "./object-registry.js";
 import type { ObjectsListResponse } from "./types.js";
 export const SERVER_VERSION = "0.2.0";
@@ -80,7 +81,7 @@ export function createHandler(opts: HandlerOptions): Handler {
     if (origin && !originAllowed(origin, opts, reqHost)) return done(json(403, { code: "forbidden_origin", message: `origin ${origin} is not allowed` }, origin, req));
     const parts = req.path.split("/").filter(Boolean);
     if (req.method === "GET") {
-      if (req.path === "/health") return done(json(200, { ok: true, version: SERVER_VERSION, objects: registry.listPublicObjects().length }, origin, req));
+      if (req.path === "/health") return done(json(200, { ok: true, version: SERVER_VERSION, objects: registry.listPublicObjects().length, stt: hasServerStt() }, origin, req));
       if (parts[0] === "objects" && parts.length === 1) {
         const body: ObjectsListResponse = { objects: registry.listPublicObjects(), errors: registry.errors() };
         return done(json(200, body, origin, req));
@@ -104,7 +105,8 @@ export function createHandler(opts: HandlerOptions): Handler {
     }
     if (req.method !== "POST") return done(json(405, { code: "method_not_allowed" }, origin, req));
     if (opts.hosted && !originAllowed(origin, opts, reqHost)) return done(json(403, { code: "forbidden_origin", message: "hosted mode: requests need an allowed Origin" }, origin, req));
-    if (req.body.byteLength > MAX_BODY_BYTES) return done(json(413, { code: "too_large" }, origin, req));
+    const maxBody = req.path === "/stt" ? MAX_STT_BODY_BYTES : MAX_BODY_BYTES;
+    if (req.body.byteLength > maxBody) return done(json(413, { code: "too_large" }, origin, req));
     let parsed: unknown;
     try { parsed = JSON.parse(new TextDecoder().decode(req.body) || "null"); } catch {
       return done(json(400, { code: "bad_request", message: "body is not JSON" }, origin, req));
@@ -185,6 +187,29 @@ export function createHandler(opts: HandlerOptions): Handler {
         if (e instanceof VoiceRefError) return done(json(400, { code: "ref_audio_missing", message: e.message }, origin, req));
         if (e instanceof TtsError) return done(json(e.code === "tts_unreachable" || e.code === "timeout" ? 502 : e.code === "auth_error" ? 401 : 400, { code: e.code, message: e.message }, origin, req));
         return done(json(500, { code: "provider_error", message: "voice synthesis failed" }, origin, req));
+      }
+    }
+    if (req.path === "/stt") {
+      const p = SttBody.safeParse(parsed);
+      if (!p.success) return done(json(400, { code: "bad_request", message: p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") }, origin, req));
+      const limits = opts.limits ?? DEFAULT_LIMITS;
+      const limit = await checkLimits(store, req.ip, limits);
+      if (!limit.ok) {
+        const msg = limit.kind === "daily_cap"
+          ? `daily AI limit (${limits.daily} requests/day) reached`
+          : "too many requests per minute";
+        return done(json(429, { code: limit.kind, message: msg }, origin, req));
+      }
+      try {
+        tag = "gemini-stt";
+        const text = await transcribeWithGemini(p.data.audioBase64, p.data.mimeType ?? "audio/wav", p.data.language, { fetch: fetchFn, now, cooldown }, req.signal);
+        return done(json(200, { text }, origin, req));
+      } catch (e) {
+        if (e instanceof SttUpstreamError) {
+          const status = e.code === "no_api_key" ? 409 : e.code === "rate_limit" ? 429 : e.code === "auth_error" ? 401 : e.code === "timeout" ? 504 : 502;
+          return done(json(status, { code: e.code, message: e.message }, origin, req));
+        }
+        return done(json(500, { code: "provider_error", message: "speech transcription failed" }, origin, req));
       }
     }
     return done(json(404, { code: "not_found" }, origin, req));

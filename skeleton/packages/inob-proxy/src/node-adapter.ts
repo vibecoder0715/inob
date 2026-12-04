@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Handler } from "./handler.js";
 import { isCloudMode } from "./env.js";
-import { MAX_BODY_BYTES } from "./schema.js";
+import { MAX_BODY_BYTES, MAX_STT_BODY_BYTES } from "./schema.js";
 export type NodeMiddleware = (req: IncomingMessage, res: ServerResponse, next?: (err?: unknown) => void) => void;
 export interface NodeMiddlewareOptions {
   /** URL prefix the API lives under, e.g. "/api". Requests outside it go to `next()`. */
@@ -37,10 +37,11 @@ async function serve(handler: Handler, req: IncomingMessage, res: ServerResponse
   try {
     const chunks: Buffer[] = [];
     let size = 0;
+    const maxBytes = path === "/stt" ? MAX_STT_BODY_BYTES : MAX_BODY_BYTES;
     if (req.method === "POST") {
       for await (const c of req) {
         size += (c as Buffer).length;
-        if (size > MAX_BODY_BYTES + 1) break;
+        if (size > maxBytes + 1) break;
         chunks.push(c as Buffer);
       }
     }

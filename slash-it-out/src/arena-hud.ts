@@ -9,7 +9,7 @@ import type { DisplaySpan } from "@inob/core";
 import { appendDisplaySpans } from "@inob/tools/ui";
 import { WEAPONS, WEAPON_IDS, type WeaponId } from "./bosses/schema.ts";
 import { COINS, ENDINGS, LEGENDS, STAGE_IDS, formOf, type StageId } from "./legend-roster.ts";
-import { currentLegend, endingOf, potentialCoins, type GameState, type Rect } from "./game-engine.ts";
+import { canAdvanceStage, currentLegend, endingOf, potentialCoins, type GameState, type Rect } from "./game-engine.ts";
 
 export interface Settings { ai: boolean; tts: boolean; mic: boolean; camera: boolean; relaxed: boolean }
 export const DEFAULT_SETTINGS: Settings = { ai: true, tts: true, mic: false, camera: false, relaxed: false };
@@ -35,6 +35,7 @@ export interface HudHandlers {
   onSelectWeapon(weapon: WeaponId): void;
   onSetting(key: keyof Settings, value: boolean): void;
   onCalibrate(): void;
+  onNextStage(): void;
 }
 
 export interface ArenaHud {
@@ -162,6 +163,9 @@ export function createArenaHud(root: HTMLElement, initial: Settings, on: HudHand
   bossHud.append(bossMeta, bossTrack);
 
   const rightTop = h(doc, "div", { class: "hud-right-top" });
+  const nextStageBtn = h(doc, "button", { type: "button", class: "next-stage-btn", "aria-label": "Go to Next Level" }, "Next Level →");
+  nextStageBtn.hidden = true;
+  nextStageBtn.addEventListener("click", () => on.onNextStage());
   const coinsPill = h(doc, "div", { class: "coins-pill", "aria-label": "Coins" });
   const coinIcon = h(doc, "span", { class: "coins-pill__icon" });
   coinIcon.appendChild(svgStarCoin(doc));
@@ -169,7 +173,7 @@ export function createArenaHud(root: HTMLElement, initial: Settings, on: HudHand
   const coinVal = h(doc, "span", { class: "coins-pill__val" }, `0/${COINS.WIN}`);
   coinsPill.append(coinIcon, coinSep, coinVal);
   const gearBtn = h(doc, "button", { type: "button", class: "gear-btn", "aria-label": "Settings", "aria-expanded": "false", "aria-controls": "settings" }, "⚙");
-  rightTop.append(coinsPill, gearBtn);
+  rightTop.append(nextStageBtn, coinsPill, gearBtn);
   top.append(hpBar, bossHud, rightTop);
 
   // ---- Settings Drawer ----
@@ -359,6 +363,11 @@ export function createArenaHud(root: HTMLElement, initial: Settings, on: HudHand
       if (lastCoinsText !== cText) {
         lastCoinsText = cText;
         coinVal.textContent = cText;
+      }
+      const nextTarget = canAdvanceStage(s);
+      nextStageBtn.hidden = !nextTarget;
+      if (nextTarget) {
+        nextStageBtn.title = `Realm coins: ${l.totalCoinsAwarded}/${COINS.PER_LEGEND}. Click to enter ${LEGENDS[nextTarget].actTitle} (${LEGENDS[nextTarget].title}) or stay for up to ${COINS.PER_LEGEND} coins.`;
       }
 
       // Weapons

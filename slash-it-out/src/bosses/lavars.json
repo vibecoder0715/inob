@@ -3,7 +3,7 @@
   "name": "Magma Lavars, Caldera Titan",
   "culture": "Fictional Volcanic Basalt Wardens",
   "era": "Primordial Volcanic Era",
-  "maxHp": 5000,
+  "maxHp": 15000,
   "phases": [
     {
       "id": "phase-1",

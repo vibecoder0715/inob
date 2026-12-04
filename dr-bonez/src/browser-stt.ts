@@ -1,10 +1,11 @@
 // The browser's own speech recognition (Chrome / Edge), built to keep listening for as long as the
 // Mic is on and to show words as they are heard:
 //  - interim words are emitted on every result, so the text bar fills word by word
+//  - unfinalized interim words are flushed if Chrome closes a segment early so speech is never lost
 //  - Chrome ends a "continuous" session by itself every few seconds of silence: restart quietly,
-//    with a small backoff, and never give up for good (the old adapter quit after 20 restarts)
-//  - while he speaks, results are dropped; when he stops the session is recycled once, so words
-//    he said himself that are still being finalized can never come back as "you said"
+//    with a small backoff, and never give up for good
+//  - while Dr. Bonez speaks (muted), recognition pauses cleanly so TTS audio never conflicts with
+//    or feeds back into the microphone; on unmute a fresh session starts cleanly
 import { Listeners, type SttAdapter, type SttError } from "@inob/tools/stt";
 
 interface RecResult { isFinal: boolean; 0: { transcript: string } }
@@ -35,7 +36,7 @@ const FATAL: Record<string, [SttError["code"], string]> = {
 export const FAST_END_MS = 1500;
 /** Failed starts in a row before the student is told something is wrong (it keeps trying anyway). */
 export const WARN_AFTER = 8;
-export const RESTART_MIN_MS = 100;
+export const RESTART_MIN_MS = 120;
 export const RESTART_MAX_MS = 2000;
 
 /** Delay before restarting after `fastEnds` failed starts in a row. Pure. */
@@ -53,6 +54,7 @@ export class BrowserStt implements SttAdapter {
   private fastEnds = 0;
   private warned = false;
   private planned = false;                         // the next end is one we asked for (recycle)
+  private lastInterim = "";
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private lang = "en-US") {}
@@ -67,16 +69,22 @@ export class BrowserStt implements SttAdapter {
       this.errors.emit(e);
       throw new Error(e.message);
     }
+    if (typeof globalThis.isSecureContext === "boolean" && !globalThis.isSecureContext) {
+      const e: SttError = { code: "service-not-allowed", message: "Microphone requires HTTPS or http://localhost.", fatal: true };
+      this.errors.emit(e);
+      throw new Error(e.message);
+    }
     if (this.listening) return;
     this.listening = true;
     this.fastEnds = 0;
     this.warned = false;
-    this.begin();
+    this.lastInterim = "";
+    if (!this.muted) this.begin();
   }
 
   private begin(): void {
     const C = ctor();
-    if (!C || !this.listening) return;
+    if (!C || !this.listening || this.muted) return;
     const rec = new C();
     rec.lang = this.lang;
     rec.continuous = true;
@@ -85,29 +93,49 @@ export class BrowserStt implements SttAdapter {
     this.rec = rec;
     this.startedAt = Date.now();
     this.planned = false;
+    this.lastInterim = "";
     rec.onstart = () => { if (this.rec === rec) this.startedAt = Date.now(); };
     rec.onresult = (e) => {
       if (this.rec !== rec || this.muted) return;      // he is talking: that is not the student
       this.fastEnds = 0;
       let interim = "";
+      let gotFinal = false;
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i]!;
         const t = String(r[0]?.transcript ?? "").trim();
         if (!t) continue;
-        if (r.isFinal) this.final.emit(t); else interim += (interim ? " " : "") + t;
+        if (r.isFinal) {
+          gotFinal = true;
+          this.lastInterim = "";
+          this.final.emit(t);
+        } else {
+          interim += (interim ? " " : "") + t;
+        }
       }
-      if (interim) this.partial.emit(interim);
+      if (interim) {
+        this.lastInterim = interim;
+        this.partial.emit(interim);
+      } else if (gotFinal) {
+        this.lastInterim = "";
+      }
     };
     rec.onerror = (e) => {
       if (this.rec !== rec) return;
       if (e.error === "no-speech" || e.error === "aborted") return;     // normal: silence, or our own recycle
       const f = FATAL[e.error];
       const err: SttError = f ? { code: f[0], message: f[1], fatal: true } : { code: "unknown", message: `speech recognition error: ${e.error}`, fatal: false };
-      if (err.fatal) { this.listening = false; this.clearTimer(); }       // do not loop on a denied mic
+      if (err.fatal) { this.listening = false; this.clearTimer(); this.lastInterim = ""; }       // do not loop on a denied mic
       this.errors.emit(err);
     };
     rec.onend = () => {
-      if (this.rec !== rec || !this.listening) return;
+      if (this.rec !== rec) return;
+      this.rec = null;
+      const pending = this.lastInterim.trim();
+      this.lastInterim = "";
+      if (pending && this.listening && !this.muted && !this.planned) {
+        this.final.emit(pending);
+      }
+      if (!this.listening || this.muted) return;
       const lived = Date.now() - this.startedAt;
       if (this.planned) this.fastEnds = 0;
       else this.fastEnds = lived < FAST_END_MS ? this.fastEnds + 1 : 0;
@@ -117,7 +145,7 @@ export class BrowserStt implements SttAdapter {
       }
       this.schedule(this.planned ? RESTART_MIN_MS : restartDelay(this.fastEnds));
     };
-    try { rec.start(); } catch { this.schedule(restartDelay(++this.fastEnds)); }
+    try { rec.start(); } catch { this.rec = null; this.schedule(restartDelay(++this.fastEnds)); }
   }
 
   private schedule(ms: number): void {
@@ -126,18 +154,30 @@ export class BrowserStt implements SttAdapter {
   }
   private clearTimer(): void { if (this.timer) clearTimeout(this.timer); this.timer = null; }
 
-  /** While muted, results are dropped. On unmute the session restarts once so stale audio is discarded. */
+  /** Pause recognition while muted so TTS never conflicts with the mic; start fresh on unmute. */
   setMuted(muted: boolean): void {
     if (this.muted === muted) return;
     this.muted = muted;
-    if (!muted && this.listening && this.rec) {
+    this.lastInterim = "";
+    this.clearTimer();
+    if (!this.listening) return;
+    if (muted) {
+      const rec = this.rec;
+      this.rec = null;
+      if (rec) {
+        this.planned = true;
+        rec.onresult = rec.onerror = rec.onend = rec.onstart = null;
+        try { rec.abort(); } catch { /* not running */ }
+      }
+    } else {
       this.planned = true;
-      try { this.rec.abort(); } catch { this.planned = false; }
+      this.schedule(RESTART_MIN_MS);
     }
   }
 
   stop(): void {
     this.listening = false;
+    this.lastInterim = "";
     this.clearTimer();
     const rec = this.rec;
     this.rec = null;

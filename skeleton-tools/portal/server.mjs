@@ -31,11 +31,16 @@ function contentTypeOf(filePath) {
 }
 
 async function sendFile(res, filePath, cacheControl = "public, max-age=300") {
-  res.writeHead(200, {
-    "content-type": contentTypeOf(filePath),
+  const ctype = contentTypeOf(filePath);
+  const headers = {
+    "content-type": ctype,
     "cache-control": cacheControl,
     "x-content-type-options": "nosniff",
-  });
+  };
+  if (ctype.startsWith("text/html")) {
+    headers["permissions-policy"] = "microphone=(self), camera=(self)";
+  }
+  res.writeHead(200, headers);
   await new Promise((resolve, reject) => {
     const s = createReadStream(filePath);
     s.on("error", reject);
@@ -119,6 +124,13 @@ export async function startPortalServer(opts = {}) {
         if (pathname === "/health") {
           res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify({ ok: true, objects: inob.registry.listPublicObjects().length, apps: ["dr-bonez", "slash-it-out"] }));
+          return;
+        }
+
+        // Never fall back to index.html for missing local helper routes (/whisper/*) or unmatched /api/* routes.
+        if (pathname === "/whisper" || pathname.startsWith("/whisper/") || pathname === "/api" || pathname.startsWith("/api/")) {
+          res.writeHead(404, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ ok: false, error: "not_found" }));
           return;
         }
 

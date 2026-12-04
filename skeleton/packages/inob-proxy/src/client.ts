@@ -2,10 +2,10 @@
 // names an object, the server looks up that object's brain and voice on disk.
 import { readSse } from "@inob/adapters/llm";
 import type {
-  AiErrorCode, BrainAttempt, LlmRequest, ObjectsListResponse, PublicObjectMeta, TtsErrorCode, TtsRequest,
+  AiErrorCode, BrainAttempt, LlmRequest, ObjectsListResponse, PublicObjectMeta, SttErrorCode, SttRequest, SttResponse, TtsErrorCode, TtsRequest,
 } from "./types.js";
 export type {
-  AiErrorCode, BrainAttempt, LlmRequest, ObjectsListResponse, PublicObjectMeta, PublicObjectSummary, TtsErrorCode, TtsRequest,
+  AiErrorCode, BrainAttempt, LlmRequest, ObjectsListResponse, PublicObjectMeta, PublicObjectSummary, SttErrorCode, SttRequest, SttResponse, TtsErrorCode, TtsRequest,
   VoiceOverrideWire, ObjectLoadError, ChatMessageWire,
 } from "./types.js";
 export { RETRYABLE } from "./types.js";
@@ -89,9 +89,23 @@ export async function requestTts(serverUrl: string, body: TtsRequest, signal?: A
   if (!res.ok) { const e = await errorBody(res); throw new TtsRequestError(e.code, e.message); }
   return res.arrayBuffer();
 }
-export async function serverHealth(serverUrl: string): Promise<{ ok: boolean; version?: string; objects?: number }> {
+export class SttRequestError extends Error {
+  constructor(public code: SttErrorCode | "network" | "aborted" | string, message: string) { super(message); this.name = "SttRequestError"; }
+}
+/** POST /stt and return transcribed text. Throws SttRequestError with a code. */
+export async function requestStt(serverUrl: string, body: SttRequest, signal?: AbortSignal): Promise<SttResponse> {
+  let res: Response;
+  try {
+    res = await fetch(`${base(serverUrl)}/stt`, { method: "POST", signal: signal ?? null, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  } catch (e) {
+    throw new SttRequestError(signal?.aborted ? "aborted" : "network", signal?.aborted ? "aborted" : `cannot reach the inob server: ${String((e as Error)?.message ?? e)}`);
+  }
+  if (!res.ok) { const e = await errorBody(res); throw new SttRequestError(e.code, e.message); }
+  return (await res.json()) as SttResponse;
+}
+export async function serverHealth(serverUrl: string): Promise<{ ok: boolean; version?: string; objects?: number; stt?: boolean }> {
   try {
     const res = await fetch(`${base(serverUrl)}/health`);
-    return res.ok ? ((await res.json()) as { ok: boolean }) : { ok: false };
+    return res.ok ? ((await res.json()) as { ok: boolean; version?: string; objects?: number; stt?: boolean }) : { ok: false };
   } catch { return { ok: false }; }
 }

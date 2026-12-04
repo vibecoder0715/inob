@@ -24,5 +24,12 @@ export const TtsBody = z.object({
   }).strict().optional(),
 }).strict();
 export type TtsBodyT = z.infer<typeof TtsBody>;
+export const SttBody = z.object({
+  audioBase64: z.string().min(16).max(3_500_000),
+  mimeType: z.enum(["audio/wav", "audio/webm", "audio/ogg", "audio/mp4"]).optional(),
+  language: z.string().min(2).max(16).optional(),
+}).strict();
+export type SttBodyT = z.infer<typeof SttBody>;
 export const MAX_MESSAGE_CHARS = 48_000;
 export const MAX_BODY_BYTES = 256 * 1024;
+export const MAX_STT_BODY_BYTES = 4 * 1024 * 1024;

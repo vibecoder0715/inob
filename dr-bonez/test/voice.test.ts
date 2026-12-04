@@ -96,4 +96,27 @@ describe("voice input", () => {
     expect(r.statuses.at(-1)?.on).toBe(false);
     expect(r.statuses.at(-1)?.note).toMatch(/not available/);
   });
+  it("ignores HTML 200 on /whisper/health and falls back to /api/stt when available", async () => {
+    const handlers = new Map<string, ((m: never) => void)[]>();
+    const used: string[] = [];
+    const rt = {
+      attachMic: async (stt: { name: string }) => { used.push(stt.name); return () => {}; },
+      on: (name: string, fn: (m: never) => void) => { handlers.set(name, [...(handlers.get(name) ?? []), fn]); return () => {}; },
+    };
+    const statuses: MicStatus[] = [];
+    const mockFetch = async (url: RequestInfo | URL) => {
+      const u = String(url);
+      if (u.includes("/whisper/health")) {
+        return new Response("<!doctype html><html></html>", { status: 200, headers: { "content-type": "text/html" } });
+      }
+      if (u.includes("/api/health")) {
+        return new Response(JSON.stringify({ ok: true, stt: true }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response("{}", { status: 404 });
+    };
+    const vi = createVoiceInput({ rt: rt as never, target: "dr-bonez", onStatus: (s) => statuses.push(s), onPartial: () => {}, fetch: mockFetch as never });
+    await vi.setOn(true);
+    expect(used).toEqual(["whisper"]);
+    expect(statuses.at(-1)).toMatchObject({ on: true, engine: "server" });
+  });
 });

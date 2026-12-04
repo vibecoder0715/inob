@@ -3,7 +3,9 @@
 // GPT-SoVITS / AI voices with browser Web Speech fallback, and procedural SFX.
 import { createRuntime, systemClock, type ObjectHandle } from "@inob/runtime";
 import { createStage } from "@inob/adapters/render";
-import { WebSpeechStt, isWebSpeechSttSupported } from "@inob/tools/stt";
+import { unlockAudioContext, unlockWebSpeech } from "@inob/adapters/tts";
+import { requestStt, serverHealth } from "@inob/proxy/client";
+import { WebSpeechStt, isWebSpeechSttSupported, VadSegmentStt, createEnergyVad, encodeWav, bytesToBase64 } from "@inob/tools/stt";
 import "@fontsource/cinzel-decorative/400.css";
 import "@fontsource/cinzel-decorative/700.css";
 import "@fontsource/cinzel/400.css";
@@ -71,6 +73,7 @@ async function main(): Promise<void> {
     onSelectWeapon: (weapon: WeaponId) => dispatch({ type: "SELECT_WEAPON", weapon }),
     onSetting: (k, v) => { void later.setting?.(k, v); },
     onCalibrate: () => later.calibrate?.(),
+    onNextStage: () => dispatch({ type: "NEXT_STAGE" }),
   }, { devMode });
   hud.setBusy("Summoning the Local Legends...");
 
@@ -127,11 +130,28 @@ async function main(): Promise<void> {
 
   // ---- engine dispatch & event handler ----
   let lastSource: "ai" | "offline" | "ui" = "ui";
+  let unlockedNextForStage: string | null = null;
   function dispatch(a: GameAction, source: "ai" | "offline" | "ui" = "ui"): void {
     lastSource = source;
+    const prevStage = state.currentStage;
+    const prevRealmCoins = currentLegend(state).totalCoinsAwarded;
     const step = stepGame(state, a);
     state = step.state;
+    if (state.currentStage !== prevStage) unlockedNextForStage = null;
     for (const e of step.events) handle(e);
+    const curRealmCoins = currentLegend(state).totalCoinsAwarded;
+    if (
+      state.screen === "playing" &&
+      state.currentStage === prevStage &&
+      prevRealmCoins < 100 &&
+      curRealmCoins >= 100 &&
+      curRealmCoins < 200 &&
+      state.currentStage !== "tech" &&
+      unlockedNextForStage !== state.currentStage
+    ) {
+      unlockedNextForStage = state.currentStage;
+      hud.toast("100+ coins! Click Next Level → or stay for up to 200!", "good");
+    }
     render();
   }
 
@@ -375,15 +395,126 @@ async function main(): Promise<void> {
   rt.on("subtitle", (m) => hud.subtitle(m.name, m.display));
 
   // ---- settings, mic, camera ----
+  const unlockAudio = () => {
+    unlockAudioContext();
+    unlockWebSpeech();
+    audioPool.unlock();
+  };
+  for (const ev of ["pointerdown", "keydown", "click"] as const) {
+    window.addEventListener(ev, unlockAudio, { once: true, capture: true, passive: true });
+  }
+
   let stopMic: (() => void) | null = null;
+  let micEngine: "browser" | "server" | null = null;
+  let micGen = 0;
+  const SWITCH_TO_SERVER_STT = new Set(["stt_network", "stt_service-not-allowed", "stt_not-supported", "stt_language-not-supported"]);
+  const disableMicWithNote = (msg: string) => {
+    ++micGen;
+    stopMic?.();
+    stopMic = null;
+    micEngine = null;
+    settings = { ...settings, mic: false };
+    hud.setSettings(settings);
+    hud.setNote("");
+    hud.toast(msg, "bad");
+  };
+  const attachServerMic = async (seq: number): Promise<boolean> => {
+    const health = await serverHealth("/api");
+    if (seq !== micGen || !health.stt) return false;
+    const vad = createEnergyVad();
+    const stt = new VadSegmentStt(vad, async (audio) => {
+      const res = await requestStt("/api", {
+        audioBase64: bytesToBase64(encodeWav(audio)),
+        mimeType: "audio/wav",
+        language: "en",
+      });
+      return res.text;
+    });
+    const s = await rt.attachMic(stt, { target: () => scenes.activeId, muteWhileSpeaking: true });
+    if (seq !== micGen) { s(); return true; }
+    stopMic = s;
+    micEngine = "server";
+    hud.setNote("Listening (cloud voice)... speak, then pause");
+    hud.toast("Mic ready (cloud transcription)", "info");
+    return true;
+  };
+
+  rt.on("error", (e) => {
+    if (!settings.mic || !e.code.startsWith("stt_")) return;
+    if (e.code === "stt_not-allowed" || e.code === "stt_audio-capture") {
+      disableMicWithNote(e.message);
+      return;
+    }
+    if (e.code === "stt_transcribe-failed") {
+      hud.toast("Voice missed that — try speaking again.", "info");
+      return;
+    }
+    if (micEngine === "browser" && SWITCH_TO_SERVER_STT.has(e.code)) {
+      const seq = micGen;
+      stopMic?.();
+      stopMic = null;
+      micEngine = null;
+      void attachServerMic(seq).then((started) => {
+        if (!started && seq === micGen) disableMicWithNote(e.message);
+      }).catch(() => {
+        if (seq === micGen) disableMicWithNote("Microphone blocked. Type instead!");
+      });
+    }
+  });
+
   const setting = async (k: keyof Settings, v: boolean): Promise<boolean> => {
     let ok = true;
     if (k === "mic") {
-      if (!v) { stopMic?.(); stopMic = null; }
-      else if (!isWebSpeechSttSupported()) { hud.setNote("Voice input unsupported here. Type instead!"); v = false; ok = false; }
-      else {
-        try { stopMic = await rt.attachMic(new WebSpeechStt("en-US"), { target: () => scenes.activeId, muteWhileSpeaking: true }); }
-        catch { hud.setNote("Microphone blocked. Type instead!"); v = false; ok = false; }
+      const seq = ++micGen;
+      stopMic?.();
+      stopMic = null;
+      micEngine = null;
+      if (!v) {
+        hud.setNote("");
+      } else {
+        unlockAudio();
+        rt.stopAllSpeech();
+        if (isWebSpeechSttSupported()) {
+          try {
+            const s = await rt.attachMic(new WebSpeechStt("en-US"), { target: () => scenes.activeId, muteWhileSpeaking: true });
+            if (seq !== micGen) { s(); return false; }
+            stopMic = s;
+            micEngine = "browser";
+            hud.setNote("Listening... speak to the legend");
+            hud.toast("Mic listening!", "info");
+          } catch (err) {
+            const msg = String((err as Error)?.message ?? err);
+            if (/denied|not ?allowed|permission/i.test(msg)) {
+              hud.setNote("");
+              hud.toast("Microphone blocked. Allow mic access, then try again.", "bad");
+              v = false; ok = false;
+            } else {
+              try {
+                if (!(await attachServerMic(seq))) {
+                  hud.setNote("");
+                  hud.toast("Voice input unsupported here. Type instead!", "bad");
+                  v = false; ok = false;
+                }
+              } catch {
+                hud.setNote("");
+                hud.toast("Microphone blocked. Type instead!", "bad");
+                v = false; ok = false;
+              }
+            }
+          }
+        } else {
+          try {
+            if (!(await attachServerMic(seq))) {
+              hud.setNote("");
+              hud.toast("Voice input unsupported here. Type instead!", "bad");
+              v = false; ok = false;
+            }
+          } catch {
+            hud.setNote("");
+            hud.toast("Microphone blocked. Type instead!", "bad");
+            v = false; ok = false;
+          }
+        }
       }
     }
     if (k === "camera") {
@@ -410,11 +541,14 @@ async function main(): Promise<void> {
     return ok;
   };
   later.setting = setting;
-  rt.on("user_voice", (m) => void nego.talk(m.text));
-  rt.on("user_voice_partial", (m) => hud.setNote(m.text ? `Hearing: ${m.text}` : ""));
+  rt.on("user_voice", (m) => {
+    hud.setNote(settings.mic ? (micEngine === "server" ? "Listening (cloud voice)... speak, then pause" : "Listening... speak to the legend") : "");
+    void nego.talk(m.text);
+  });
+  rt.on("user_voice_partial", (m) => hud.setNote(m.text ? `Hearing: ${m.text}` : (settings.mic ? "Listening... speak to the legend" : "")));
 
   later.start = async (requireCamera) => {
-    audioPool.unlock();
+    unlockAudio();
     if (requireCamera) {
       const camOk = await setting("camera", true);
       if (!camOk) return false;

@@ -1,6 +1,7 @@
 // Dr. Bonez entry point: wires the pure anatomy store to the stage, the bubble, the quiz, the
 // studio UI, chat + mic, and the AI with a seamless offline fallback.
 import { splitSentences, systemClock } from "@inob/runtime";
+import { unlockAudioContext, unlockWebSpeech } from "@inob/adapters/tts";
 import { createVoiceInput } from "./voice-input.ts";
 import "@fontsource/creepster/400.css";
 import "@fontsource/chewy/400.css";
@@ -200,13 +201,29 @@ async function main(): Promise<void> {
   };
   later.send = (t) => void handleText(t, "You");
 
-  // ---- mic (explicit click only): browser speech, or local Whisper when the browser cannot ----
+  // Unlock browser audio & speechSynthesis on the first user interaction (autoplay policy).
+  let audioUnlocked = false;
+  const unlockAudio = () => {
+    audioUnlocked = true;
+    unlockAudioContext();
+    unlockWebSpeech();
+  };
+  for (const ev of ["pointerdown", "keydown", "click"] as const) {
+    window.addEventListener(ev, unlockAudio, { once: true, capture: true, passive: true });
+  }
+
+  // ---- mic (explicit click only): browser speech, local Whisper, or cloud /api/stt ----
   const voiceIn = createVoiceInput({
     rt, target: obj.id,
     onStatus: (s) => ui.setMicState(s.on, s.note),
     onPartial: (t) => ui.setPartial(t),
   });
-  later.mic = (on) => { director.noteActivity(); void voiceIn.setOn(on); };
+  later.mic = (on) => {
+    unlockAudio();
+    director.noteActivity();
+    if (on) rt.stopAllSpeech();
+    void voiceIn.setOn(on);
+  };
   rt.on("user_voice", (m) => { ui.setPartial(""); void handleText(m.text, "You (voice)"); });
 
   // ---- live settings ----
@@ -224,6 +241,26 @@ async function main(): Promise<void> {
   obj.play("Wave");
   // Render his most common lines in the background after the greeting, so they play instantly later.
   const common = [...LINES.correct, LINES.wrong, LINES.quizStart, LINES.quizStopped, LINES.hush, LINES.allBack, LINES.unclear, LINES.fallback];
+  let userActed = false;
+  const markActed = () => { userActed = true; };
+  rt.on("user_text", markActed);
+  rt.on("user_voice", markActed);
+  rt.on("click", markActed);
+  let greetBlocked = false;
+  const unsubGreet = rt.on("speech_end", (m) => {
+    if (m.objectId === obj.id && m.reason === "text_only" && !audioUnlocked && rt.features.tts) {
+      greetBlocked = true;
+    }
+    unsubGreet();
+  });
+  // If browser autoplay muted the opening greeting before any click, speak once the user clicks the stage.
+  window.addEventListener("pointerdown", () => {
+    unlockAudio();
+    if (greetBlocked && !userActed && rt.features.tts) {
+      greetBlocked = false;
+      void obj.say(LINES.greet);
+    }
+  }, { once: true, capture: true, passive: true });
   void obj.say(LINES.greet).then(() => { if (rt.features.tts) void voice.warm(common.flatMap((l) => splitSentences(l).map((s) => s.speech))); });
 
   // Debug/test handle (read-only views plus the same entry points the UI uses).

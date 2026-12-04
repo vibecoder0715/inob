@@ -306,6 +306,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       try {
         if (o.vad && !(stt as { name?: string }).name?.startsWith("whisper")) await o.vad.start();
         await stt.start();
+        if ((o.muteWhileSpeaking ?? true) && arb.isSpeaking()) stt.setMuted?.(true);
       } catch (e) {
         offs.forEach((f) => f());
         throw e;

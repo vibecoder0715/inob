@@ -118,6 +118,7 @@ export type GameAction =
   | { type: "BEGIN_TASK" }
   | { type: "ANSWER_RIDDLE"; text: string }
   | { type: "SWITCH_STAGE"; stage: StageId }
+  | { type: "NEXT_STAGE" }
   | { type: "SET_ANCHOR"; x: number; y: number }
   | { type: "SET_RELAXED"; on: boolean }
   | { type: "DISMISS_BANNER" }
@@ -231,9 +232,21 @@ function award(s: GameState, stage: StageId, amount: number): [GameState, number
   return [{ ...withLegend(s, { ...l, totalCoinsAwarded: l.totalCoinsAwarded + give }), coins: s.coins + give }, give];
 }
 
+/** Next stage the player may choose to enter once they earned >= 100 coins in the current level. */
+export function canAdvanceStage(s: GameState): StageId | null {
+  if (s.screen !== "playing") return null;
+  const next = nextStageOf(s.currentStage);
+  if (!next) return null;
+  return currentLegend(s).totalCoinsAwarded >= COINS.NEXT_LEVEL ? next : null;
+}
+
 function checkVictory(s: GameState, ev: GameEvent[]): GameState {
-  const allResolved = STAGE_IDS.every((id) => resolved(s.legends[id]));
-  if (s.screen === "playing" && (s.coins >= COINS.WIN || allResolved)) {
+  const allSlain = STAGE_IDS.every((id) => s.legends[id].status === "slain");
+  const finalCleared = s.currentStage === "tech" && (
+    s.legends.tech.status === "slain" ||
+    (s.legends.tech.status === "tamed" && s.legends.tech.totalCoinsAwarded >= COINS.PER_LEGEND)
+  );
+  if (s.screen === "playing" && (s.coins >= COINS.WIN || allSlain || finalCleared)) {
     ev.push({ type: "VICTORY", ending: endingOf(s) });
     return { ...s, screen: "victory", attacks: [], pendingNextStage: null, advanceDelayMs: 0 };
   }
@@ -319,7 +332,8 @@ function tame(s: GameState, stage: StageId, ev: GameEvent[]): GameState {
   [n, got] = award(n, stage, COINS.TAME);
   n = { ...n, stats: { ...n.stats, tamed: n.stats.tamed + 1 } };
   ev.push({ type: "LEGEND_TAMED", stage, coins: got });
-  return scheduleNextAct(n, stage, "tamed", ev);
+  // Getting +20 coins / taming does NOT auto-clear the level: player needs >= 100 coins to choose Next Level (capped at 200).
+  return checkVictory(n, ev);
 }
 
 function applyLegendDamage(s0: GameState, stage: StageId, rawDamage: number, weapon: WeaponId, combo: number, isWeakPoint: boolean, wpPos: Point | null, ev: GameEvent[]): GameState {
@@ -641,13 +655,16 @@ function slash(s0: GameState, path: Point[], bounds: Rect | null, ev: GameEvent[
 
 function negotiate(s: GameState, event: NegotiationEvent, source: "ai" | "offline", ev: GameEvent[]): GameState {
   const l = currentLegend(s);
-  if (resolved(l)) return s;
+  if (l.status === "slain") return s;
   switch (event) {
     case "provoke":
+      if (l.status === "tamed") return s;
       return provoke(s, l.stage, "provoke", false, ev);
     case "enrage":
+      if (l.status === "tamed") return s;
       return provoke(s, l.stage, "provoke", true, ev);
     case "trust_up": {
+      if (l.status === "tamed") return talkCoins(s, l.stage, COINS.TRUST_UP, "trust_up", ev);
       const trust = Math.min(TRUST.MAX, l.trust + TRUST.STEP);
       const autoTask = LEGENDS[l.stage].task.kind !== "riddle" && trust >= TRUST.TASK;
       let n = withLegend(s, {
@@ -663,6 +680,7 @@ function negotiate(s: GameState, event: NegotiationEvent, source: "ai" | "offlin
       if (l.status === "hostile") return s;
       return talkCoins(s, l.stage, COINS.GIVE, "give_coins", ev);
     case "secret_solved": {
+      if (l.status === "tamed") return talkCoins(s, l.stage, COINS.SECRET, "secret_solved", ev);
       const hadTrust = l.trust >= TRUST.TASK;
       const trust = Math.min(TRUST.MAX, Math.max(l.trust + TRUST.STEP, TRUST.AI_TAME));
       const autoTask = LEGENDS[l.stage].task.kind !== "riddle";
@@ -680,6 +698,7 @@ function negotiate(s: GameState, event: NegotiationEvent, source: "ai" | "offlin
       return checkVictory(n, ev);
     }
     case "tame_success": {
+      if (l.status === "tamed") return s;
       const task = LEGENDS[l.stage].task;
       const ok = l.status !== "hostile" && l.trust >= (source === "ai" ? TRUST.AI_TAME : TRUST.TASK)
         && (task.kind === "riddle" || l.taskProgressMs >= task.targetMs);
@@ -745,6 +764,11 @@ export function stepGame(state: GameState, action: GameAction): Step {
     case "SWITCH_STAGE": {
       if (!playing || s.currentStage === action.stage) return same();
       return { state: enterStageState(s, action.stage, false, ev), events: ev };
+    }
+    case "NEXT_STAGE": {
+      const next = canAdvanceStage(s);
+      if (!next) return same();
+      return { state: enterStageState(s, next, false, ev), events: ev };
     }
     case "SET_ANCHOR":
       if (!Number.isFinite(action.x) || !Number.isFinite(action.y)) return same();

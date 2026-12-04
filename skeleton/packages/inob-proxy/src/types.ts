@@ -41,3 +41,8 @@ export interface TtsRequest { objectId: string; text: string; voiceOverride?: Vo
 export type TtsErrorCode =
   | "tts_unreachable" | "auth_error" | "no_api_key" | "ref_audio_missing" | "bad_request" | "no_server_voice"
   | "timeout" | "provider_error" | "unknown_object" | "too_large" | "forbidden_origin" | "rate_limit_ip" | "daily_cap";
+export interface SttRequest { audioBase64: string; mimeType?: "audio/wav" | "audio/webm" | "audio/ogg" | "audio/mp4" | undefined; language?: string | undefined }
+export interface SttResponse { text: string }
+export type SttErrorCode =
+  | "no_api_key" | "auth_error" | "rate_limit" | "timeout" | "provider_error"
+  | "bad_request" | "too_large" | "forbidden_origin" | "rate_limit_ip" | "daily_cap";

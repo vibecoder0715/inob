@@ -11,7 +11,11 @@ export const VOICE_PRESET_DEFS: Readonly<Record<string, VoicePresetDef>> = {
 };
 
 /** Index of the best voice for a language and hints, or -1 to use the browser default (47.3). */
-export function rankVoice(voices: { name: string; lang: string }[], lang: string, hints: string[]): number {
+export function rankVoice(
+  voices: { name: string; lang: string; localService?: boolean; default?: boolean }[],
+  lang: string,
+  hints: string[],
+): number {
   let best = -1;
   let bestScore = -1;
   const want = lang.toLowerCase();
@@ -19,6 +23,9 @@ export function rankVoice(voices: { name: string; lang: string }[], lang: string
     const vl = v.lang.toLowerCase().replace("_", "-");
     if (want && !vl.startsWith(want.slice(0, 2))) return;
     let score = vl === want ? 0.5 : 0;
+    // Prefer OS-local voices over remote network voices (Chrome's remote Google voices often stall or fail silently).
+    if (v.localService === true) score += 0.75;
+    if (v.default === true) score += 0.1;
     for (const h of hints) if (v.name.toLowerCase().includes(h.toLowerCase())) score += 1;
     if (score > bestScore) { bestScore = score; best = i; }
   });

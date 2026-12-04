@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { COINS, LAVARS_RIDDLES, LEGENDS } from "../src/legend-roster.ts";
 import { WEAPON_SWITCH_COOLDOWN_MS } from "../src/bosses/schema.ts";
 import {
-  currentLegend, initGameState, pathCrossesRect, potentialCoins, rageWordMatched, riddleCorrect, secretMatched, stepGame,
+  canAdvanceStage, currentLegend, initGameState, pathCrossesRect, potentialCoins, rageWordMatched, riddleCorrect, secretMatched, stepGame,
   type GameAction, type GameEvent, type GameState, type Rect,
 } from "../src/game-engine.ts";
 
@@ -21,7 +21,7 @@ function game(seed = 1) {
 
 function slayCurrent(g: ReturnType<typeof game>) {
   const stage = g.s.currentStage;
-  for (let i = 0; i < 600 && g.s.legends[stage].status !== "slain" && g.s.screen === "playing"; i++) {
+  for (let i = 0; i < 1600 && g.s.legends[stage].status !== "slain" && g.s.screen === "playing"; i++) {
     for (const a of g.s.attacks) {
       if (a.kind === "destructible_orb" || a.kind === "bullet_spray") {
         g.act({ type: "SLASH", path: [{ x: a.x - 0.05, y: a.y }, { x: a.x + 0.05, y: a.y }], legendBounds: null });
@@ -44,14 +44,14 @@ function slayCurrent(g: ReturnType<typeof game>) {
 }
 
 describe("game engine", () => {
-  it("starts in Act I with 3000/5000/6000 HP Local Legends and Act banner", () => {
+  it("starts in Act I with 9000/15000/18000 HP Local Legends and Act banner", () => {
     const s0 = initGameState(3);
     expect(s0.screen).toBe("title");
     const r = stepGame(s0, { type: "START" });
     expect(r.state.screen).toBe("playing");
-    expect(r.state.legends.forest.maxHp).toBe(3000);
-    expect(r.state.legends.lava.maxHp).toBe(5000);
-    expect(r.state.legends.tech.maxHp).toBe(6000);
+    expect(r.state.legends.forest.maxHp).toBe(9000);
+    expect(r.state.legends.lava.maxHp).toBe(15000);
+    expect(r.state.legends.tech.maxHp).toBe(18000);
     for (const st of ["forest", "lava", "tech"] as const) {
       for (const atk of LEGENDS[st].boss.attacks) {
         expect(atk.damage).toBeGreaterThanOrEqual(1);
@@ -67,7 +67,7 @@ describe("game engine", () => {
     // Silver: 50 HP
     const ev1 = g.slash();
     expect(ev1.find((e) => e.type === "LEGEND_HIT")).toMatchObject({ damage: 50, weapon: "silver" });
-    expect(currentLegend(g.s).hp).toBe(2950);
+    expect(currentLegend(g.s).hp).toBe(8950);
     expect(currentLegend(g.s).enraged).toBe(true);
 
     // Switch to Fire (starts 60s cooldown)
@@ -83,7 +83,7 @@ describe("game engine", () => {
     const evFire = g.slash();
     expect(evFire.find((e) => e.type === "LEGEND_HIT")).toMatchObject({ damage: 30, weapon: "fire" });
     const hpAfterFireDirect = currentLegend(g.s).hp;
-    expect(hpAfterFireDirect).toBe(2920);
+    expect(hpAfterFireDirect).toBe(8920);
     g.tick(5100);
     const burnTicks = g.events.filter((e) => e.type === "BURN_TICK");
     expect(burnTicks.length).toBe(5);
@@ -201,22 +201,56 @@ describe("game engine", () => {
     expect(g.s.playerHp).toBe(hpBeforeSlay + 80);
     expect(g.s.actBanner?.act).toBe(2);
 
-    // Act II: tame Lavars via secret + riddle
+    // Act II: tame Lavars via riddle (+20 coins -> does NOT auto-clear! Earn >= 100 coins to unlock Next Level, capped at 200)
     g.act({ type: "NEGOTIATE", event: "trust_up", source: "offline" });
     const ans = LAVARS_RIDDLES[currentLegend(g.s).riddle]!.answers[0]!;
     g.act({ type: "ANSWER_RIDDLE", text: ans });
     expect(g.s.legends.lava.status).toBe("tamed");
-    expect(g.s.pendingNextStage).toBe("tech");
-    g.tick(2600);
+    expect(g.s.pendingNextStage).toBeNull();
+    expect(canAdvanceStage(g.s)).toBeNull();
+    // Keep talking to earn +20 coins per happy turn until reaching 100 coins -> Next Level button unlocks
+    for (let k = 0; k < 3; k++) g.act({ type: "NEGOTIATE", event: "give_coins", source: "ai" });
+    expect(g.s.legends.lava.totalCoinsAwarded).toBe(80);
+    expect(canAdvanceStage(g.s)).toBeNull();
+    g.act({ type: "NEGOTIATE", event: "give_coins", source: "ai" });
+    expect(g.s.legends.lava.totalCoinsAwarded).toBe(100);
+    expect(canAdvanceStage(g.s)).toBe("tech");
+    // Player chooses to stay for 1 more +20 (120) or up to 200 cap, then clicks Next Level
+    g.act({ type: "NEGOTIATE", event: "give_coins", source: "ai" });
+    expect(g.s.legends.lava.totalCoinsAwarded).toBe(120);
+    g.act({ type: "NEXT_STAGE" });
     expect(g.s.currentStage).toBe("tech");
     expect(g.s.actBanner?.act).toBe(3);
 
-    // Act III: slay Aegis-X -> Victory (200 slain + 20 tamed + 200 slain = 420, ending mercenary; allResolved)
+    // Act III: slay Aegis-X -> Victory (200 slain + 120 tamed/talk + 200 slain = 520 >= 500, ending mercenary)
     g.slash(); // transform
     slayCurrent(g);
     expect(g.s.screen).toBe("victory");
-    expect(g.s.coins).toBe(420);
+    expect(g.s.coins).toBe(520);
     expect(g.events.find((e) => e.type === "VICTORY")).toEqual({ type: "VICTORY", ending: "mercenary" });
+  });
+
+  it("caps per-level coins at 200 and requires >= 100 coins to unlock Next Level", () => {
+    const g = game(9);
+    for (let i = 0; i < 4; i++) {
+      g.act({ type: "NEGOTIATE", event: "give_coins", source: "ai" });
+      expect(canAdvanceStage(g.s)).toBeNull();
+    }
+    expect(g.s.legends.forest.totalCoinsAwarded).toBe(80);
+    g.act({ type: "NEXT_STAGE" });
+    expect(g.s.currentStage).toBe("forest"); // blocked under 100
+
+    g.act({ type: "NEGOTIATE", event: "give_coins", source: "ai" });
+    expect(g.s.legends.forest.totalCoinsAwarded).toBe(100);
+    expect(canAdvanceStage(g.s)).toBe("lava");
+
+    // Staying to earn more caps strictly at 200 per level
+    for (let i = 0; i < 10; i++) g.act({ type: "NEGOTIATE", event: "give_coins", source: "ai" });
+    expect(g.s.legends.forest.totalCoinsAwarded).toBe(200);
+    expect(g.s.coins).toBe(200);
+
+    g.act({ type: "NEXT_STAGE" });
+    expect(g.s.currentStage).toBe("lava");
   });
 
   it("slaying all 3 Local Legends gives 600 coins (>= 500 win threshold)", () => {

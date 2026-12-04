@@ -20,6 +20,14 @@ export function audioContext(): AudioCtxLike {
   sharedCtx ??= new AudioContext();
   return sharedCtx;
 }
+/** Call from a user gesture (click/keydown) to unlock the shared AudioContext for autoplay policies. */
+export function unlockAudioContext(): void {
+  if (typeof AudioContext === "undefined") return;
+  try {
+    const ctx = audioContext();
+    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+  } catch { /* ignore */ }
+}
 /** Tests: use a fake context. */
 export function setAudioContext(ctx: AudioCtxLike | null): void { sharedCtx = ctx; }
 const MAX_PREFETCH = 6;
@@ -73,7 +81,15 @@ export class AudioTts implements TtsAdapter {
   }
   async speak(text: string, opts: SpeakOptions, signal?: AbortSignal): Promise<void> {
     const ctx = this.ctxFn();
-    if (ctx.state === "suspended") await ctx.resume().catch(() => {});
+    if (ctx.state === "suspended") {
+      // In Chrome/Edge before a user gesture, ctx.resume() can stay pending indefinitely; time out quickly
+      // so playback does not hang or schedule into a frozen AudioContext whose onended will never fire.
+      await Promise.race([
+        ctx.resume().catch(() => {}),
+        new Promise<void>((r) => setTimeout(r, 300)),
+      ]);
+      if (ctx.state === "suspended") throw new Error(`${this.name}: audio autoplay blocked until user interacts`);
+    }
     const key = keyOf(text, opts.voiceOverride);
     const hit = this.cache.get(key);
     this.cache.delete(key);

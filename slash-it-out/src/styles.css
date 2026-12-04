@@ -8,7 +8,7 @@
   --crimson: #e02828;
   --neon: #ff2a38;
   --cyan: #5be8ff;
-  --bg-alpha: 0.76;
+  --bg-alpha: 1;
   --hud-alpha: 0.84;
   --focus: #ffd36b;
   --font-display: "Cinzel Decorative", "Cinzel", serif;
@@ -67,7 +67,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 50% 45%, transparent 38%, rgba(0, 0, 0, 0.72) 100%);
+  background: radial-gradient(circle at 50% 45%, transparent 45%, rgba(0, 0, 0, 0.45) 100%);
   transition: background 0.7s ease;
 }
 
@@ -79,7 +79,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .arena.biome-tech.is-raged .arena__backdrop { background-image: var(--art-tech-rage, url("/art/arena-tech-rage.png")); }
 
 .arena.has-camera {
-  --bg-alpha: 0.85;
+  --bg-alpha: 1;
 }
 .arena.is-raged {
   --bg-alpha: 1;
@@ -90,16 +90,16 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 .arena.is-raged .arena__backdrop::after {
   background:
-    radial-gradient(circle at 50% 45%, transparent 32%, rgba(0, 0, 0, 0.55) 100%),
+    radial-gradient(circle at 50% 45%, transparent 40%, rgba(0, 0, 0, 0.36) 100%),
     inset 0 0 90px rgba(255, 50, 20, 0.32);
 }
 .arena.biome-forest.is-raged .arena__backdrop::after {
   background:
-    radial-gradient(circle at 50% 45%, transparent 32%, rgba(0, 0, 0, 0.55) 100%),
+    radial-gradient(circle at 50% 45%, transparent 40%, rgba(0, 0, 0, 0.36) 100%),
     inset 0 0 90px rgba(45, 255, 110, 0.28);
 }
 
-/* 3D WebGL stage + camera preview (~70% visibility vs ~30-40% background) + combat overlay */
+/* 3D WebGL stage + camera preview (~46% camera vs ~54% background visibility) + combat overlay */
 .arena__stage {
   position: absolute !important;
   inset: 0;
@@ -112,7 +112,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 .arena__stage > video {
   z-index: 0 !important;
-  opacity: 0.70 !important;
+  opacity: 0.46 !important;
   filter: contrast(1.06) brightness(1.04);
 }
 .arena__stage > canvas:not(.combat-overlay) {
@@ -371,6 +371,35 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.next-stage-btn {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f5c35c, #c9861f);
+  border: 2px solid #ffe8a3;
+  color: #161006;
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow: 0 0 16px rgba(245, 195, 92, 0.55), 0 4px 12px rgba(0, 0, 0, 0.55);
+  transition: transform 0.16s ease, filter 0.16s ease;
+}
+.next-stage-btn:hover { transform: translateY(-1px) scale(1.03); filter: brightness(1.1); }
+.next-stage-btn:active { transform: translateY(1px); }
+.theme-lava .next-stage-btn {
+  background: linear-gradient(135deg, #ff9d3b, #d9460f);
+  border-color: #ffd59e;
+  color: #1a0702;
+  box-shadow: 0 0 16px rgba(255, 118, 30, 0.6), 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+.theme-futuristic .next-stage-btn {
+  background: linear-gradient(135deg, #ff3b4a, #b80f24);
+  border-color: #ff949e;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(255, 42, 56, 0.65), 0 4px 12px rgba(0, 0, 0, 0.55);
 }
 .coins-pill {
   display: flex;

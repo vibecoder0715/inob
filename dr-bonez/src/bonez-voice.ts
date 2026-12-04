@@ -12,6 +12,7 @@ export { ClipCache };
 
 /** GPT-SoVITS needs a few seconds per sentence (the inob server gives it 30 s). */
 export const VOICE_START_MS = 40_000;
+const RETRY_COOLDOWN_MS = 30_000;
 
 export interface BonezVoice {
   /** For createRuntime({ transports: { tts } }). */
@@ -23,7 +24,10 @@ export interface BonezVoice {
 export function createBonezVoice(serverUrl: string, objectId: string): BonezVoice {
   const cache = new ClipCache();
   const key = (text: string, o?: VoiceOverride) => `${text}\u0000${o ? JSON.stringify(o) : ""}`;
-  let serverDown = false;
+  let serverDisabled = false;
+  let serverCooldownUntil = 0;
+  const serverAvailable = () => !serverDisabled && Date.now() >= serverCooldownUntil;
+
   const fetchClip = async (text: string, signal?: AbortSignal, voiceOverride?: VoiceOverride): Promise<ArrayBuffer> => {
     const k = key(text, voiceOverride);
     const hit = cache.get(k);
@@ -33,9 +37,12 @@ export function createBonezVoice(serverUrl: string, objectId: string): BonezVoic
       cache.set(k, bytes);
       return bytes.slice(0);
     } catch (e) {
-      // If the proxy/voice server is missing or disabled in cloud mode (409 no_server_voice), stop blocking on it.
-      if (/no_server_voice|cloud mode|unreachable|not_found|404|409|ECONNREFUSED|Failed to fetch/i.test(String((e as Error)?.message ?? e))) {
-        serverDown = true;
+      const code = (e as { code?: string })?.code ?? "";
+      const msg = String((e as Error)?.message ?? e);
+      if (code === "no_server_voice" || /no_server_voice|cloud mode|ref_audio_missing|409/i.test(msg)) {
+        serverDisabled = true;
+      } else if (code === "tts_unreachable" || code === "timeout" || code === "network" || /unreachable|not_found|404|502|ECONNREFUSED|Failed to fetch|timeout/i.test(msg)) {
+        serverCooldownUntil = Date.now() + RETRY_COOLDOWN_MS;
       }
       throw e;
     }
@@ -50,19 +57,20 @@ export function createBonezVoice(serverUrl: string, objectId: string): BonezVoic
             ctx.objectId === objectId
               ? fetchClip(text, signal, o)
               : requestTts(ctx.serverUrl, { objectId: ctx.objectId, text, voiceOverride: o }, signal),
-          { startTimeoutMs: VOICE_START_MS, available: () => !serverDown },
+          { startTimeoutMs: VOICE_START_MS, available: serverAvailable },
         ),
       ];
       if (voice?.fallback !== false) {
         adapters.push(new WebSpeechTts(resolveVoice(voice?.fallback)));
       }
-      return chainOf(adapters, VOICE_START_MS);
+      // Keep default fast start timeout on the chain; only AudioTts uses VOICE_START_MS.
+      return chainOf(adapters);
     },
     async warm(lines) {
       for (const line of lines) {
-        if (serverDown) return;
+        if (!serverAvailable()) return;
         if (cache.get(key(line))) continue;
-        try { await fetchClip(line, AbortSignal.timeout(VOICE_START_MS)); } catch { serverDown = true; }
+        try { await fetchClip(line, AbortSignal.timeout(VOICE_START_MS)); } catch { return; }
       }
     },
   };

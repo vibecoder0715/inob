@@ -40,8 +40,15 @@ describe("combined portal server", () => {
       expect(redirSlash.status).toBe(302);
       expect(redirSlash.headers.get("location")).toBe("/slash-it-out/");
 
+      // Missing local helper endpoints must return 404 JSON, never 200 index.html
+      const whisper = await fetch(`${base}/whisper/health`);
+      expect(whisper.status).toBe(404);
+      expect(whisper.headers.get("content-type")).toContain("application/json");
+
       if (BUILT) {
-        const home = await fetch(`${base}/`).then((r) => r.text());
+        const homeRes = await fetch(`${base}/`);
+        expect(homeRes.headers.get("permissions-policy")).toContain("microphone=(self)");
+        const home = await homeRes.text();
         expect(home).toContain("View GitHub");
         expect(home).toContain("https://github.com/vibecoder0715/inob");
         expect(home).toContain("I made these two apps:");

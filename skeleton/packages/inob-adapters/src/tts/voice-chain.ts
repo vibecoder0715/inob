@@ -76,19 +76,23 @@ export function buildVoiceChain(voice: AnyVoice | "none" | undefined, opts: Voic
   if (voice && opts.serverTts && (SERVER_VOICES.has(voice.provider) || (voice.provider === "kokoro" && hasBaseUrl(voice)))) {
     const tts = opts.serverTts;
     let serverUnsupported = false;
+    let serverCooldownUntil = 0;
     list.push(new AudioTts(
       voice.provider,
       async (text, signal, voiceOverride) => {
         try { return await tts({ text, voiceOverride }, signal); }
         catch (e) {
           const code = (e as { code?: string })?.code ?? "";
-          if (code === "no_server_voice" || /no_server_voice|cloud mode/i.test(String((e as Error)?.message ?? e))) {
+          const msg = String((e as Error)?.message ?? e);
+          if (code === "no_server_voice" || /no_server_voice|cloud mode/i.test(msg)) {
             serverUnsupported = true;
+          } else if (code === "tts_unreachable" || code === "timeout" || code === "network" || /unreachable|ECONNREFUSED|Failed to fetch/i.test(msg)) {
+            serverCooldownUntil = Date.now() + 30_000;
           }
           throw e;
         }
       },
-      { available: () => !serverUnsupported },
+      { available: () => !serverUnsupported && Date.now() >= serverCooldownUntil },
     ));
   }
   list.push(...(opts.extra ?? []));
