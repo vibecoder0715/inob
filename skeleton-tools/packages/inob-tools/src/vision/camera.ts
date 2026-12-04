@@ -4,6 +4,7 @@
 import { DEFAULT_SWIPE, mapLandmark, type SwipeConfig } from "./gesture-detector.js";
 import { attachPointerFallback, type PointerFallback } from "./pointer-fallback.js";
 import { MotionTracker, swipeToMotion, type MotionTrackerOptions } from "./pose-detector.js";
+import { describeVisionError } from "./mediapipe-init.js";
 import type { Gesture, HandFrame, MotionEvent, VisionAdapter } from "./vision-adapter.js";
 export type CameraFailure = "no-tracker" | "no-camera-api" | "insecure" | "denied" | "not-found" | "busy" | "tracker-failed";
 export type CameraStartResult = { ok: true } | { ok: false; reason: CameraFailure; message: string };
@@ -58,6 +59,7 @@ export function createCameraPipeline(o: CameraPipelineOptions): CameraPipeline {
   let video: HTMLVideoElement | null = null;
   let stream: MediaStream | null = null;
   let on = false;
+  let starting: Promise<CameraStartResult> | null = null;
   const wire = (v: VisionAdapter) => {
     unHands?.();
     unHands = v.onHands((hands, ts) => {
@@ -83,32 +85,40 @@ export function createCameraPipeline(o: CameraPipelineOptions): CameraPipeline {
     fallback,
     async startCamera() {
       if (on) return { ok: true };
-      if (!o.vision) return fail("no-tracker");
-      if (globalThis.isSecureContext === false) return fail("insecure");
-      if (!navigator.mediaDevices?.getUserMedia) return fail("no-camera-api");
+      if (starting) return starting;
+      starting = (async (): Promise<CameraStartResult> => {
+        if (!o.vision) return fail("no-tracker");
+        if (globalThis.isSecureContext === false) return fail("insecure");
+        if (!navigator.mediaDevices?.getUserMedia) return fail("no-camera-api");
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 640, height: 480 }, audio: false });
+        } catch (e) {
+          const name = (e as { name?: string })?.name ?? "";
+          return fail(name === "NotAllowedError" || name === "SecurityError" ? "denied" : name === "NotFoundError" || name === "OverconstrainedError" ? "not-found" : name === "NotReadableError" ? "busy" : "denied", name);
+        }
+        video = document.createElement("video");
+        video.muted = true; video.playsInline = true; video.srcObject = stream;
+        Object.assign(video.style, {
+          position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover",
+          transform: (o.mirror ?? true) ? "scaleX(-1)" : "", opacity: o.showPreview ? String(o.previewOpacity ?? 0.3) : "0", pointerEvents: "none", zIndex: "0",
+        });
+        o.stageEl.prepend(video);
+        await video.play().catch(() => {});
+        try {
+          if (!vision) { vision = await (o.vision as () => Promise<VisionAdapter>)(); wire(vision); }
+          await vision.start(video, { ...(o.fps !== undefined ? { fps: o.fps } : {}), ...(o.gate ? { gate: o.gate } : {}) });
+        } catch (e) {
+          pipeline.stopCamera();
+          return fail("tracker-failed", describeVisionError(e));
+        }
+        on = true;
+        return { ok: true };
+      })();
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 640, height: 480 }, audio: false });
-      } catch (e) {
-        const name = (e as { name?: string })?.name ?? "";
-        return fail(name === "NotAllowedError" || name === "SecurityError" ? "denied" : name === "NotFoundError" || name === "OverconstrainedError" ? "not-found" : name === "NotReadableError" ? "busy" : "denied", name);
+        return await starting;
+      } finally {
+        starting = null;
       }
-      video = document.createElement("video");
-      video.muted = true; video.playsInline = true; video.srcObject = stream;
-      Object.assign(video.style, {
-        position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover",
-        transform: (o.mirror ?? true) ? "scaleX(-1)" : "", opacity: o.showPreview ? String(o.previewOpacity ?? 0.3) : "0", pointerEvents: "none", zIndex: "0",
-      });
-      o.stageEl.prepend(video);
-      await video.play().catch(() => {});
-      try {
-        if (!vision) { vision = await (o.vision as () => Promise<VisionAdapter>)(); wire(vision); }
-        await vision.start(video, { ...(o.fps !== undefined ? { fps: o.fps } : {}), ...(o.gate ? { gate: o.gate } : {}) });
-      } catch (e) {
-        pipeline.stopCamera();
-        return fail("tracker-failed", String((e as Error)?.message ?? e));
-      }
-      on = true;
-      return { ok: true };
     },
     stopCamera() {
       vision?.stop();

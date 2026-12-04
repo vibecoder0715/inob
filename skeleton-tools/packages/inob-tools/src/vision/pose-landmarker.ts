@@ -6,6 +6,9 @@
 // Detection runs at an adaptive 15–20 FPS (or a fixed rate). Camera frames never leave the browser.
 import { Listeners } from "../stt/stt-adapter.js";
 import { adaptFps, ADAPTIVE_FPS, type TasksVisionModule } from "./mediapipe-hands.js";
+import {
+  cleanupFailedWasmLoad, createWithDelegateFallback, initWithWasmFallbacks,
+} from "./mediapipe-init.js";
 import type { BodyPoseObservation } from "./body-dodge.js";
 import type { HandObservation, VisionAdapter, VisionStartOptions } from "./vision-adapter.js";
 
@@ -24,6 +27,8 @@ export interface PoseTasksModule {
 export interface MediaPipePoseOptions {
   /** e.g. "/mediapipe/wasm" (self-hosted) or a CDN copy of @mediapipe/tasks-vision/wasm. */
   wasmBase: string;
+  /** Optional ordered fallback WASM roots tried if wasmBase fails to load. */
+  wasmFallbacks?: readonly string[];
   /** pose_landmarker_lite.task (or full / heavy) URL. */
   modelUrl: string;
   delegate?: "GPU" | "CPU";
@@ -49,17 +54,21 @@ export function createMediaPipePose(load: () => Promise<PoseTasksModule>, o: Med
     async start(video: HTMLVideoElement, opts: VisionStartOptions = {}) {
       if (!pose) {
         const mod = await load();
-        const fileset = await mod.FilesetResolver.forVisionTasks(o.wasmBase);
-        const createPose = (delegate: "GPU" | "CPU") => mod.PoseLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: o.modelUrl, delegate }, runningMode: "VIDEO", numPoses: o.numPoses ?? 1,
-        });
-        try { pose = await createPose(o.delegate ?? "GPU"); } catch { pose = await createPose("CPU"); }   // no WebGL2 / GPU
+        const preferred = o.delegate ?? "GPU";
+        const init = await initWithWasmFallbacks(mod.FilesetResolver, o.wasmBase, o.wasmFallbacks, (fileset) =>
+          createWithDelegateFallback((delegate) => mod.PoseLandmarker.createFromOptions(fileset, {
+            baseOptions: { modelAssetPath: o.modelUrl, delegate }, runningMode: "VIDEO", numPoses: o.numPoses ?? 1,
+          }), preferred),
+        );
+        pose = init.result;
         if (o.hands && mod.HandLandmarker) {
           const H = mod.HandLandmarker;
-          const createHands = (delegate: "GPU" | "CPU") => H.createFromOptions(fileset, {
+          hands = await createWithDelegateFallback((delegate) => H.createFromOptions(init.fileset, {
             baseOptions: { modelAssetPath: o.hands!.modelUrl, delegate }, runningMode: "VIDEO", numHands: o.hands!.numHands ?? 1,
+          }), preferred).catch(() => {
+            cleanupFailedWasmLoad(init.base);
+            return null;
           });
-          try { hands = await createHands(o.delegate ?? "GPU"); } catch { hands = await createHands("CPU").catch(() => null); }
         }
       }
       running = true;

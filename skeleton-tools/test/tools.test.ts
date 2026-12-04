@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { ClipCache } from "@inob/tools/tts";
 import { appendDisplaySpans, createChatBox } from "@inob/tools/ui";
+import { createCameraPipeline, createMediaPipeHands, createMediaPipePose } from "@inob/tools/vision";
 import { MotionPromptBuffer, FakeClock } from "@inob/runtime";
 
 describe("ClipCache", () => {
@@ -66,5 +67,120 @@ describe("MotionPromptBuffer", () => {
     const taken = buf.take();
     expect(taken?.summary).toContain("waved hand at Dr. Bonez (x2)");
     expect(buf.peek()).toBeNull();
+  });
+});
+
+describe("vision resilience & Event error unwrapping", () => {
+  it("never surfaces [object Event] when a tracker rejects with a DOM Event and deduplicates concurrent starts", async () => {
+    const stage = document.createElement("div");
+    let gumCalls = 0;
+    const origNav = navigator.mediaDevices;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          gumCalls++;
+          const ms = typeof MediaStream !== "undefined" ? new MediaStream() : ({} as MediaStream);
+          Object.defineProperty(ms, "getTracks", { value: () => [{ stop() {} }] });
+          return ms;
+        },
+      },
+    });
+    const script = document.createElement("script");
+    script.src = "https://example.invalid/mediapipe/wasm/vision_wasm_internal.js";
+    const errEv = new Event("error");
+    Object.defineProperty(errEv, "target", { value: script });
+
+    const pipeline = createCameraPipeline({
+      stageEl: stage,
+      pointerFallback: false,
+      vision: {
+        async start() {
+          await new Promise((r) => setTimeout(r, 15));
+          throw errEv;
+        },
+        stop() {},
+        onHands: () => () => {},
+      },
+    });
+
+    try {
+      const [r1, r2] = await Promise.all([pipeline.startCamera(), pipeline.startCamera()]);
+      expect(gumCalls).toBe(1);
+      expect(r1.ok).toBe(false);
+      expect(r2.ok).toBe(false);
+      if (!r1.ok) {
+        expect(r1.reason).toBe("tracker-failed");
+        expect(r1.message).not.toContain("[object Event]");
+        expect(r1.message).toContain("vision_wasm_internal.js");
+      }
+    } finally {
+      pipeline.dispose();
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: origNav });
+    }
+  });
+
+  it("cleans failed wasm script nodes and falls back across wasmFallbacks in createMediaPipePose & createMediaPipeHands", async () => {
+    const triedBases: string[] = [];
+    const badScript = document.createElement("script");
+    badScript.type = "text/plain";
+    badScript.src = "https://bad.local/mediapipe/wasm/vision_wasm_internal.js";
+    document.body.appendChild(badScript);
+
+    const video = document.createElement("video");
+    const mockPose = createMediaPipePose(async () => ({
+      FilesetResolver: {
+        forVisionTasks: async (base: string) => ({ base }),
+      },
+      PoseLandmarker: {
+        createFromOptions: async (fileset: unknown, opts: Record<string, unknown>) => {
+          const base = (fileset as { base: string }).base;
+          triedBases.push(`${base}:${String((opts["baseOptions"] as { delegate?: string }).delegate)}`);
+          if (base === "https://bad.local/mediapipe/wasm") {
+            const ev = new Event("error");
+            Object.defineProperty(ev, "target", { value: badScript });
+            throw ev;
+          }
+          if ((opts["baseOptions"] as { delegate?: string }).delegate === "GPU") {
+            throw new Error("WebGL2 unsupported");
+          }
+          return { detectForVideo: () => ({ landmarks: [] }), close() {} };
+        },
+      },
+    }), {
+      wasmBase: "https://bad.local/mediapipe/wasm/",
+      wasmFallbacks: ["https://cdn.example/mediapipe/wasm/"],
+      modelUrl: "https://example.invalid/pose.task",
+    });
+
+    await mockPose.start(video);
+    expect(document.body.contains(badScript)).toBe(false);
+    expect(triedBases).toEqual([
+      "https://bad.local/mediapipe/wasm:GPU",
+      "https://cdn.example/mediapipe/wasm:GPU",
+      "https://cdn.example/mediapipe/wasm:CPU",
+    ]);
+    mockPose.stop();
+
+    const handTried: string[] = [];
+    const mockHands = createMediaPipeHands(async () => ({
+      FilesetResolver: { forVisionTasks: async (base: string) => ({ base }) },
+      HandLandmarker: {
+        createFromOptions: async (fileset: unknown) => {
+          const base = (fileset as { base: string }).base;
+          handTried.push(base);
+          if (base === "/broken") throw new Event("error");
+          return { detectForVideo: () => ({ landmarks: [] }), close() {} };
+        },
+      },
+    }), {
+      wasmBase: "/broken/",
+      wasmFallbacks: ["/good/"],
+      modelUrl: "https://example.invalid/hand.task",
+    });
+
+    await mockHands.start(video);
+    expect(handTried).toEqual(["/broken", "/good"]);
+    mockHands.stop();
   });
 });

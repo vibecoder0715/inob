@@ -430,7 +430,7 @@ export function createArenaHud(root: HTMLElement, initial: Settings, on: HudHand
       if (toastTimer) clearTimeout(toastTimer);
       toastTimer = setTimeout(() => toastEl.classList.remove("is-on"), 1550);
     },
-    setBusy(t) { busy.hidden = !t; busy.textContent = t ?? ""; },
+    setBusy(t) { busy.hidden = !t; busy.textContent = t ?? ""; playCam.disabled = !!t; },
     setCameraError(msg) {
       camErr.hidden = !msg;
       camErr.textContent = msg ?? "";

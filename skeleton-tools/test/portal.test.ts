@@ -60,6 +60,21 @@ describe("combined portal server", () => {
 
         const slashHtml = await fetch(`${base}/slash-it-out/`).then((r) => r.text());
         expect(slashHtml).toContain("/slash-it-out/assets/");
+
+        for (const prefix of ["/slash-it-out/mediapipe/wasm", "/mediapipe/wasm"]) {
+          const jsRes = await fetch(`${base}${prefix}/vision_wasm_internal.js`);
+          expect(jsRes.status).toBe(200);
+          expect(jsRes.headers.get("content-type")).toContain("text/javascript");
+          expect(jsRes.headers.get("access-control-allow-origin")).toBe("*");
+
+          const wasmRes = await fetch(`${base}${prefix}/vision_wasm_internal.wasm`, { method: "HEAD" });
+          expect(wasmRes.status).toBe(200);
+          expect(wasmRes.headers.get("content-type")).toBe("application/wasm");
+          expect(wasmRes.headers.get("access-control-allow-origin")).toBe("*");
+        }
+
+        const missingWasm = await fetch(`${base}/mediapipe/wasm/does-not-exist.js`);
+        expect(missingWasm.status).toBe(404);
       }
     } finally {
       await srv.close();

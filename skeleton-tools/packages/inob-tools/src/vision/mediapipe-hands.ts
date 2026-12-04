@@ -4,6 +4,7 @@
 // Detection runs at an adaptive 15–20 FPS (or a fixed rate) so 3D rendering stays smooth.
 // Camera frames never leave the browser.
 import { Listeners } from "../stt/stt-adapter.js";
+import { createWithDelegateFallback, initWithWasmFallbacks } from "./mediapipe-init.js";
 import type { HandObservation, VisionAdapter, VisionStartOptions } from "./vision-adapter.js";
 /** The subset of @mediapipe/tasks-vision this plug uses. */
 export interface TasksVisionModule {
@@ -22,6 +23,8 @@ export interface TasksVisionModule {
 export interface MediaPipeHandsOptions {
   /** e.g. "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@<version>/wasm" or a self-hosted copy. */
   wasmBase: string;
+  /** Optional ordered fallback WASM roots tried if wasmBase fails to load. */
+  wasmFallbacks?: readonly string[];
   /** hand_landmarker.task URL. */
   modelUrl: string;
   numHands?: number;
@@ -44,11 +47,13 @@ export function createMediaPipeHands(load: () => Promise<TasksVisionModule>, o: 
     async start(video: HTMLVideoElement, opts: VisionStartOptions = {}) {
       if (!landmarker) {
         const mod = await load();
-        const fileset = await mod.FilesetResolver.forVisionTasks(o.wasmBase);
-        const create = (delegate: "GPU" | "CPU") => mod.HandLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: o.modelUrl, delegate }, runningMode: "VIDEO", numHands: o.numHands ?? 1,
-        });
-        try { landmarker = await create(o.delegate ?? "GPU"); } catch { landmarker = await create("CPU"); }   // no WebGL2 / GPU
+        const preferred = o.delegate ?? "GPU";
+        const init = await initWithWasmFallbacks(mod.FilesetResolver, o.wasmBase, o.wasmFallbacks, (fileset) =>
+          createWithDelegateFallback((delegate) => mod.HandLandmarker.createFromOptions(fileset, {
+            baseOptions: { modelAssetPath: o.modelUrl, delegate }, runningMode: "VIDEO", numHands: o.numHands ?? 1,
+          }), preferred),
+        );
+        landmarker = init.result;
       }
       running = true;
       let fps: number = opts.fps ?? ADAPTIVE_FPS.max;

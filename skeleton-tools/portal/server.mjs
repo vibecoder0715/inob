@@ -40,6 +40,10 @@ async function sendFile(res, filePath, cacheControl = "public, max-age=300") {
   if (ctype.startsWith("text/html")) {
     headers["permissions-policy"] = "microphone=(self), camera=(self)";
   }
+  if (ctype.startsWith("text/javascript") || ctype === "application/wasm") {
+    headers["access-control-allow-origin"] = "*";
+    headers["cross-origin-resource-policy"] = "cross-origin";
+  }
   res.writeHead(200, headers);
   await new Promise((resolve, reject) => {
     const s = createReadStream(filePath);
@@ -82,6 +86,8 @@ export async function startPortalServer(opts = {}) {
   const portalDist = path.join(root, "skeleton-tools", "portal", "dist");
   const bonezDist = path.join(root, "dr-bonez", "dist");
   const slashDist = path.join(root, "slash-it-out", "dist");
+  const slashWasmDist = path.join(slashDist, "mediapipe", "wasm");
+  const slashWasmNode = path.join(root, "node_modules", "@mediapipe", "tasks-vision", "wasm");
   const docsMedia = path.join(root, "docs", "assets");
 
   const allowedOrigins = opts.allowedOrigins ?? [
@@ -141,6 +147,22 @@ export async function startPortalServer(opts = {}) {
         }
         if (pathname.startsWith("/dr-bonez/")) {
           await serveSpaMount(req, res, bonezDist, pathname.slice("/dr-bonez/".length));
+          return;
+        }
+
+        // Serve MediaPipe WASM files at both /slash-it-out/mediapipe/wasm/* and /mediapipe/wasm/* without HTML fallback.
+        const wasmMatch = /^(?:\/slash-it-out)?\/mediapipe\/wasm\/(.+)$/.exec(pathname);
+        if (wasmMatch) {
+          const relWasm = wasmMatch[1];
+          const wasmFile =
+            (existsSync(slashWasmDist) ? await resolveInside(slashWasmDist, relWasm) : null) ??
+            (existsSync(slashWasmNode) ? await resolveInside(slashWasmNode, relWasm) : null);
+          if (!wasmFile || statSync(wasmFile).isDirectory()) {
+            res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+            res.end("Not found");
+            return;
+          }
+          await sendFile(res, wasmFile, "public, max-age=3600");
           return;
         }
 

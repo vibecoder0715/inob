@@ -29,6 +29,7 @@ export interface SwordDodgeOptions {
   getWeaponSlotRects?: () => Record<WeaponId, Rect> | null;
   onHoverWeapon?: (weapon: WeaponId | null, progress: number) => void;
   wasmBase?: string;
+  wasmFallbacks?: readonly string[];
   poseModelUrl?: string;
   handModelUrl?: string;
   reducedMotion?: () => boolean;
@@ -53,6 +54,11 @@ const isTyping = (t: EventTarget | null): boolean => {
 
 export const DEFAULT_MODELS = {
   wasmBase: appUrl("mediapipe/wasm"),
+  wasmFallbacks: [
+    "/mediapipe/wasm",
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm",
+    "https://unpkg.com/@mediapipe/tasks-vision@1.2.3/wasm",
+  ] as const,
   pose: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
   hand: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
 };
@@ -233,6 +239,7 @@ export function createSwordDodgeController(o: SwordDodgeOptions): SwordDodgeCont
       vision: async () => {
         const pose = createMediaPipePose(() => import("@mediapipe/tasks-vision") as unknown as Promise<PoseTasksModule>, {
           wasmBase: o.wasmBase ?? DEFAULT_MODELS.wasmBase,
+          wasmFallbacks: o.wasmFallbacks ?? DEFAULT_MODELS.wasmFallbacks,
           modelUrl: o.poseModelUrl ?? DEFAULT_MODELS.pose,
           hands: { modelUrl: o.handModelUrl ?? DEFAULT_MODELS.hand, numHands: 1 },
         });
