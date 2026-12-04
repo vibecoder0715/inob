@@ -1,4 +1,5 @@
 **Demo link:** https://inob.onrender.com
+
 **Kiro Crew App link, for those who wants Kiro Crew's Power to help expand the skeleton!** https://github.com/vibecoder0715/inob-kiro-crew
 
 > **Note:** The voice in the public web demo is browser-generated (Web Speech API), because customized voice cloning via GPT-SoVITS requires a dedicated GPU running locally.
