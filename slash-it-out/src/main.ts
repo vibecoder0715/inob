@@ -273,7 +273,7 @@ async function main(): Promise<void> {
         break;
       case "CALMED":
         obj?.play("Idle");
-        hud.toast("Calmed down", "good");
+        hud.toast("Calmed down! Attacks stopped.", "good");
         break;
       case "COINS":
         hud.toast(`+${e.amount} coins`, "good");
@@ -282,7 +282,11 @@ async function main(): Promise<void> {
         if (lastSource !== "ai") speak(spec.lines.needTrust);
         break;
       case "GUILT":
-        speak(spec.lines.guilt);
+        obj?.play("Taunt");
+        hud.flash("#ff1a1a");
+        hud.shake(380, 0.75);
+        hud.toast(`BETRAYED! Enemy enraged — ${e.damageMultiplier}x damage!`, "bad");
+        speak(spec.lines.guilt, SpeechPriority.CRITICAL);
         break;
       case "TASK_STARTED":
         speak(spec.task.kind === "riddle" ? `${spec.lines.taskStart} ${LAVARS_RIDDLES[currentLegend(state).riddle % LAVARS_RIDDLES.length]!.question}` : spec.lines.taskStart);

@@ -3,7 +3,7 @@
   "name": "Aegis-X OVERDRIVE",
   "culture": "Fictional Neon Citadel Defense Grid",
   "era": "Cyber Future Era",
-  "maxHp": 18000,
+  "maxHp": 30000,
   "phases": [
     {
       "id": "phase-1",

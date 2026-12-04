@@ -31,8 +31,9 @@ brain:
     think: false                      # Skip reasoning tokens for fast replies (recommended for qwen3 / deepseek-r1)
     timeout_ms: 15000                 # Time to first token before trying the next entry (local models need warm-up)
   - provider: gemini                  # Cloud example (fallback, or put it first)
-    model: gemini-2.5-flash-lite
+    model: gemini-3.5-flash-lite
     api_key: ""                       # Paste your key here (stays server-side). Empty = this entry is skipped.
+    think: false
     timeout_ms: 8000
   # Other providers: openai, anthropic, groq, openrouter, nvidia, deepseek, mistral, gemini-openai,
   # lmstudio, llamacpp, vllm, koboldcpp, oobabooga. Any other OpenAI-compatible server: set base_url.

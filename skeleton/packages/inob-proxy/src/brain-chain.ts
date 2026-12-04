@@ -200,8 +200,8 @@ export async function* runBrainChain(
           return;
         }
         yield skip(code, message, at);
-        // Rotate to the next key on quota / rate-limit / invalid-key errors; otherwise move on if entry is down.
-        const tryNextKey = keySlots.length > 1 && (isQuota || code === "auth_error" || code === "timeout");
+        // Rotate to the next key on quota / rate-limit / invalid-key / per-project deprecated-model errors.
+        const tryNextKey = keySlots.length > 1 && (isQuota || code === "auth_error" || code === "timeout" || code === "invalid_model");
         if (!tryNextKey) break;
       } finally {
         clearTimeout(timer);

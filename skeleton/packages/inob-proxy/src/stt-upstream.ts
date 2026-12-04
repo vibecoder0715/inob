@@ -4,7 +4,7 @@ import type { FetchLike } from "@inob/adapters/llm";
 import { COOLDOWN_MS, QUOTA_COOLDOWN_MS, resolveSecretPool } from "./brain-chain.js";
 import type { SttErrorCode } from "./types.js";
 
-export const STT_MODEL = "gemini-2.5-flash-lite";
+export const STT_MODEL = "gemini-3.5-flash-lite";
 export const STT_TIMEOUT_MS = 20_000;
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 const QUOTA_MSG = /quota|resource_exhausted|rate[ _-]?limit|billing|limit exceeded/i;

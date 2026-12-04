@@ -21,7 +21,7 @@ function game(seed = 1) {
 
 function slayCurrent(g: ReturnType<typeof game>) {
   const stage = g.s.currentStage;
-  for (let i = 0; i < 1600 && g.s.legends[stage].status !== "slain" && g.s.screen === "playing"; i++) {
+  for (let i = 0; i < 3200 && g.s.legends[stage].status !== "slain" && g.s.screen === "playing"; i++) {
     for (const a of g.s.attacks) {
       if (a.kind === "destructible_orb" || a.kind === "bullet_spray") {
         g.act({ type: "SLASH", path: [{ x: a.x - 0.05, y: a.y }, { x: a.x + 0.05, y: a.y }], legendBounds: null });
@@ -44,14 +44,14 @@ function slayCurrent(g: ReturnType<typeof game>) {
 }
 
 describe("game engine", () => {
-  it("starts in Act I with 9000/15000/18000 HP Local Legends and Act banner", () => {
+  it("starts in Act I with 10000/20000/30000 HP Local Legends and Act banner", () => {
     const s0 = initGameState(3);
     expect(s0.screen).toBe("title");
     const r = stepGame(s0, { type: "START" });
     expect(r.state.screen).toBe("playing");
-    expect(r.state.legends.forest.maxHp).toBe(9000);
-    expect(r.state.legends.lava.maxHp).toBe(15000);
-    expect(r.state.legends.tech.maxHp).toBe(18000);
+    expect(r.state.legends.forest.maxHp).toBe(10000);
+    expect(r.state.legends.lava.maxHp).toBe(20000);
+    expect(r.state.legends.tech.maxHp).toBe(30000);
     for (const st of ["forest", "lava", "tech"] as const) {
       for (const atk of LEGENDS[st].boss.attacks) {
         expect(atk.damage).toBeGreaterThanOrEqual(1);
@@ -67,7 +67,7 @@ describe("game engine", () => {
     // Silver: 50 HP
     const ev1 = g.slash();
     expect(ev1.find((e) => e.type === "LEGEND_HIT")).toMatchObject({ damage: 50, weapon: "silver" });
-    expect(currentLegend(g.s).hp).toBe(8950);
+    expect(currentLegend(g.s).hp).toBe(9950);
     expect(currentLegend(g.s).enraged).toBe(true);
 
     // Switch to Fire (starts 60s cooldown)
@@ -83,7 +83,7 @@ describe("game engine", () => {
     const evFire = g.slash();
     expect(evFire.find((e) => e.type === "LEGEND_HIT")).toMatchObject({ damage: 30, weapon: "fire" });
     const hpAfterFireDirect = currentLegend(g.s).hp;
-    expect(hpAfterFireDirect).toBe(8920);
+    expect(hpAfterFireDirect).toBe(9920);
     g.tick(5100);
     const burnTicks = g.events.filter((e) => e.type === "BURN_TICK");
     expect(burnTicks.length).toBe(5);
@@ -92,7 +92,7 @@ describe("game engine", () => {
     // Advance remainder of 60s switch cooldown on Act II (no stillness auto-tame), switch to Bomb
     g.act({ type: "SWITCH_STAGE", stage: "lava" });
     g.slash(); // transform Lavars to Form 2
-    g.act({ type: "NEGOTIATE", event: "trust_up", source: "offline" }); // calm Lavars so 56s tick doesn't kill player
+    g.act({ type: "NEGOTIATE", event: "secret_solved", source: "offline" }); // guarantee calm Lavars so 56s tick doesn't kill player
     g.tick(56000);
     expect(g.s.screen).toBe("playing");
     expect(g.act({ type: "SELECT_WEAPON", weapon: "bomb" })).toEqual([{ type: "WEAPON_CHANGED", weapon: "bomb" }]);
@@ -280,7 +280,44 @@ describe("game engine", () => {
     g.tick(5100);
     expect(currentLegend(g.s).status).toBe("tamed");
     expect(g.s.coins).toBe(COINS.SECRET + COINS.TAME);
-    expect(g.slash()).toEqual([{ type: "GUILT", stage: "forest" }]);
+    // Striking a tamed ally triggers betrayal: angry, hostile, takes damage, and attacks deal 2x damage!
+    const betrayEv = g.slash();
+    expect(betrayEv.some((e) => e.type === "GUILT" && e.damageMultiplier === 2)).toBe(true);
+    expect(betrayEv.some((e) => e.type === "LEGEND_HIT")).toBe(true);
+    expect(currentLegend(g.s).status).toBe("hostile");
+    expect(currentLegend(g.s).enraged).toBe(true);
+    expect(currentLegend(g.s).damageMultiplier).toBe(2);
+    // Next spawned attack deals 2x its base spec damage
+    g.tick(1000);
+    const spawned = g.events.filter((e) => e.type === "ATTACK_SPAWN");
+    expect(spawned.length).toBeGreaterThan(0);
+    const lastSpawn = spawned.at(-1)!;
+    if (lastSpawn.type === "ATTACK_SPAWN") {
+      expect(lastSpawn.attack.damage).toBe(lastSpawn.spec.damage * 2);
+    }
+  });
+
+  it("favoring a hostile legend has a chance to calm them; betraying them again doubles attack damage", () => {
+    let sawCalm = false;
+    let sawStayHostile = false;
+    for (let seed = 1; seed <= 25 && !(sawCalm && sawStayHostile); seed++) {
+      const g = game(seed);
+      g.slash(); // provoke Viper
+      expect(currentLegend(g.s).status).toBe("hostile");
+      g.act({ type: "NEGOTIATE", event: "trust_up", source: "offline" });
+      if (currentLegend(g.s).status === "neutral") {
+        sawCalm = true;
+        expect(currentLegend(g.s).pacifiedOnce).toBe(true);
+        // Attacking again after calming triggers betrayal (2x damage & enraged hostile)
+        g.slash();
+        expect(currentLegend(g.s).status).toBe("hostile");
+        expect(currentLegend(g.s).damageMultiplier).toBe(2);
+      } else {
+        sawStayHostile = true;
+      }
+    }
+    expect(sawCalm).toBe(true);
+    expect(sawStayHostile).toBe(true);
   });
 
   it("defeat drops coins to 0 and Replay resets to Act I", () => {

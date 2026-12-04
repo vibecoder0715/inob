@@ -20,8 +20,8 @@ export function geminiClient(baseUrl: string, apiKey: string, fetchFn: FetchLike
         generationConfig: {
           maxOutputTokens: maxTokens,
           ...(temperature !== undefined ? { temperature } : {}),
-          // think: false -> no thinking budget (2.5 Pro cannot turn thinking off, so it is left alone).
-          ...(think === false && !/pro/i.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+          // think: false -> disable thinking budget on Gemini 2.5 Flash/Lite (2.5 Pro and 3.x reject thinkingBudget: 0).
+          ...(think === false && /gemini-2\.5/i.test(model) && !/pro/i.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
         },
       };
       if (system) body["systemInstruction"] = { parts: [{ text: system }] };

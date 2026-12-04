@@ -3,7 +3,7 @@
   "name": "Viper, Keeper of the Jade Nest",
   "culture": "Fictional Emerald Shrine Martial Order",
   "era": "Ancient Mythic Era",
-  "maxHp": 9000,
+  "maxHp": 10000,
   "phases": [
     {
       "id": "phase-1",

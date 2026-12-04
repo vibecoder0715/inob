@@ -69,7 +69,14 @@ export interface LegendRuntimeState {
   weakPoint: ActiveWeakPoint | null;
   combo: number;
   comboTimerMs: number;
+  /** True after the legend stopped attacking because the player favored/tamed them; striking again triggers 2x betrayal rage. */
+  pacifiedOnce: boolean;
+  /** Multiplier applied to this legend's attack damage (doubles on betrayal). */
+  damageMultiplier: number;
 }
+
+/** Probability that favoring a hostile legend makes them stop attacking. */
+export const CALM_CHANCE = 0.55;
 
 export interface GameState {
   screen: Screen;
@@ -148,7 +155,7 @@ export type GameEvent =
   | { type: "SECRET_SOLVED"; stage: StageId; coins: number }
   | { type: "TRUST"; stage: StageId; trust: number }
   | { type: "NEED_TRUST"; stage: StageId }
-  | { type: "GUILT"; stage: StageId }
+  | { type: "GUILT"; stage: StageId; damageMultiplier: number }
   | { type: "TASK_STARTED"; stage: StageId }
   | { type: "TASK_PROGRESS"; stage: StageId; progress: number }
   | { type: "TASK_FAILED"; stage: StageId }
@@ -171,6 +178,7 @@ function legendInit(stage: StageId, seed: number): LegendRuntimeState {
     hp: spec.form1.maxHp, maxHp: spec.form1.maxHp, trust: 0, talkCoinsAwarded: 0, totalCoinsAwarded: 0,
     taskProgressMs: 0, taskActive: false, riddle: Math.abs(seed) % LAVARS_RIDDLES.length,
     attackCooldownMs: 1600, attackIndex: 0, attacksSinceWeakPoint: 0, weakPoint: null, combo: 0, comboTimerMs: 0,
+    pacifiedOnce: false, damageMultiplier: 1,
   };
 }
 
@@ -326,7 +334,7 @@ function tame(s: GameState, stage: StageId, ev: GameEvent[]): GameState {
   if (resolved(l)) return s;
   let n = withLegend(
     { ...s, attacks: s.currentStage === stage ? [] : s.attacks, burnRemainingMs: 0 },
-    { ...l, status: "tamed", enraged: false, weakPoint: null, taskActive: false, taskProgressMs: 0, trust: TRUST.MAX },
+    { ...l, status: "tamed", enraged: false, pacifiedOnce: true, weakPoint: null, taskActive: false, taskProgressMs: 0, trust: TRUST.MAX },
   );
   let got: number;
   [n, got] = award(n, stage, COINS.TAME);
@@ -402,6 +410,7 @@ function spawn(s: GameState, l: LegendRuntimeState, ev: GameEvent[]): GameState 
   const attacks = [...s.attacks];
   let nextId = s.nextId;
 
+  const scaledDmg = Math.max(1, Math.round(attackSpec.damage * l.damageMultiplier));
   if (attackSpec.kind === "destructible_orb" || attackSpec.kind === "bullet_spray") {
     const n = attackSpec.count ?? 1;
     for (let i = 0; i < n; i++) {
@@ -410,7 +419,7 @@ function spawn(s: GameState, l: LegendRuntimeState, ev: GameEvent[]): GameState 
       [r, seed] = rand(seed);
       const ty = attackSpec.kind === "bullet_spray" ? 0.50 + r * 0.28 : 0.52 + r * 0.26;
       const a: IncomingAttack = {
-        id: `a${nextId++}`, name: attackSpec.name, kind: attackSpec.kind, damage: attackSpec.damage,
+        id: `a${nextId++}`, name: attackSpec.name, kind: attackSpec.kind, damage: scaledDmg,
         sx: s.legendAnchor.x, sy: s.legendAnchor.y, tx: Math.max(0.14, Math.min(0.86, spreadX)), ty,
         x: s.legendAnchor.x, y: s.legendAnchor.y,
         radius: (attackSpec.radius ?? 0.045) * 0.5,
@@ -427,7 +436,7 @@ function spawn(s: GameState, l: LegendRuntimeState, ev: GameEvent[]): GameState 
     const safeIdx = Math.floor(r * 3) % 3;
     const lanes = LANES.filter((_, i) => i !== safeIdx);
     const a: IncomingAttack = {
-      id: `a${nextId++}`, name: attackSpec.name, kind: "lava_spread", damage: attackSpec.damage,
+      id: `a${nextId++}`, name: attackSpec.name, kind: "lava_spread", damage: scaledDmg,
       sx: 0.5, sy: 0.8, tx: 0.5, ty: 0.8, x: 0.5, y: 0.8, radius: 0,
       targetLanes: lanes, remainingMs: total, totalMs: total, slashed: false,
     };
@@ -437,7 +446,7 @@ function spawn(s: GameState, l: LegendRuntimeState, ev: GameEvent[]): GameState 
     [r, seed] = rand(seed);
     const lane: DodgeLane = r < 0.65 ? s.dodgeLane : LANES[Math.floor(r * 10) % 3]!;
     const a: IncomingAttack = {
-      id: `a${nextId++}`, name: attackSpec.name, kind: attackSpec.kind, damage: attackSpec.damage,
+      id: `a${nextId++}`, name: attackSpec.name, kind: attackSpec.kind, damage: scaledDmg,
       sx: 0.5, sy: attackSpec.kind === "dodge_overhead" ? 0.35 : 0.8,
       tx: 0.5, ty: attackSpec.kind === "dodge_overhead" ? 0.35 : 0.8,
       x: 0.5, y: attackSpec.kind === "dodge_overhead" ? 0.35 : 0.8, radius: 0,
@@ -629,9 +638,23 @@ function slash(s0: GameState, path: Point[], bounds: Rect | null, ev: GameEvent[
   // 3. Legend body slash
   const l = currentLegend(s);
   if (!bounds || !pathCrossesRect(path, bounds) || l.status === "slain") return s;
-  if (l.status === "tamed") { ev.push({ type: "GUILT", stage: l.stage }); return s; }
-  const wasForm1 = l.form === 1 && !!LEGENDS[l.stage].form2;
-  s = provoke(s, l.stage, "slash", l.stage === "forest", ev);
+  const betrayed = l.status === "tamed" || (l.status === "neutral" && l.pacifiedOnce);
+  if (betrayed) {
+    const nextMult = Math.min(16, l.damageMultiplier * 2);
+    const wasTamed = l.status === "tamed";
+    ev.push({ type: "GUILT", stage: l.stage, damageMultiplier: nextMult });
+    s = withLegend(
+      wasTamed ? { ...s, stats: { ...s.stats, tamed: Math.max(0, s.stats.tamed - 1) } } : s,
+      { ...l, status: "neutral", enraged: true, pacifiedOnce: false, damageMultiplier: nextMult, attackCooldownMs: 650 },
+    );
+  }
+  const lNow = currentLegend(s);
+  const wasForm1 = lNow.form === 1 && !!LEGENDS[lNow.stage].form2;
+  s = provoke(s, lNow.stage, "slash", betrayed || lNow.stage === "forest", ev);
+  if (betrayed) {
+    const afterBetray = currentLegend(s);
+    s = withLegend(s, { ...afterBetray, attackCooldownMs: Math.min(afterBetray.attackCooldownMs, 650) });
+  }
   if (wasForm1) return s;
 
   const cur = currentLegend(s);
@@ -658,27 +681,55 @@ function negotiate(s: GameState, event: NegotiationEvent, source: "ai" | "offlin
   if (l.status === "slain") return s;
   switch (event) {
     case "provoke":
-      if (l.status === "tamed") return s;
-      return provoke(s, l.stage, "provoke", false, ev);
-    case "enrage":
-      if (l.status === "tamed") return s;
-      return provoke(s, l.stage, "provoke", true, ev);
+    case "enrage": {
+      const forceEnrage = event === "enrage";
+      if (l.status === "tamed" || (l.status === "neutral" && l.pacifiedOnce)) {
+        const nextMult = Math.min(16, l.damageMultiplier * 2);
+        const wasTamed = l.status === "tamed";
+        ev.push({ type: "GUILT", stage: l.stage, damageMultiplier: nextMult });
+        const betrayedState = withLegend(
+          wasTamed ? { ...s, stats: { ...s.stats, tamed: Math.max(0, s.stats.tamed - 1) } } : s,
+          { ...l, status: "neutral", enraged: true, pacifiedOnce: false, damageMultiplier: nextMult },
+        );
+        return provoke(betrayedState, l.stage, "provoke", true, ev);
+      }
+      return provoke(s, l.stage, "provoke", forceEnrage, ev);
+    }
     case "trust_up": {
       if (l.status === "tamed") return talkCoins(s, l.stage, COINS.TRUST_UP, "trust_up", ev);
       const trust = Math.min(TRUST.MAX, l.trust + TRUST.STEP);
-      const autoTask = LEGENDS[l.stage].task.kind !== "riddle" && trust >= TRUST.TASK;
-      let n = withLegend(s, {
-        ...l, trust,
+      let nextSeed = s.seed;
+      let calmed = false;
+      if (l.status === "hostile") {
+        let r: number;
+        [r, nextSeed] = rand(s.seed);
+        calmed = r < CALM_CHANCE;
+      }
+      const nextStatus = calmed ? ("neutral" as const) : l.status;
+      const autoTask = nextStatus === "neutral" && LEGENDS[l.stage].task.kind !== "riddle" && trust >= TRUST.TASK;
+      let n = withLegend({ ...s, seed: nextSeed }, {
+        ...l,
+        trust,
+        status: nextStatus,
+        ...(calmed ? { enraged: false, pacifiedOnce: true, attackCooldownMs: 1500 } : {}),
         ...(autoTask && !l.taskActive ? { taskActive: true, taskProgressMs: 0 } : {}),
-        ...(l.status === "hostile" ? { status: "neutral" as const, attackCooldownMs: 1500 } : {}),
       });
-      if (l.status === "hostile") { ev.push({ type: "CALMED", stage: l.stage }); n = { ...n, attacks: [] }; }
+      if (calmed) { ev.push({ type: "CALMED", stage: l.stage }); n = { ...n, attacks: [] }; }
       ev.push({ type: "TRUST", stage: l.stage, trust });
       return talkCoins(n, l.stage, COINS.TRUST_UP, "trust_up", ev);
     }
-    case "give_coins":
-      if (l.status === "hostile") return s;
+    case "give_coins": {
+      if (l.status === "hostile") {
+        const [r, nextSeed] = rand(s.seed);
+        if (r >= CALM_CHANCE) return { ...s, seed: nextSeed };
+        let n = withLegend({ ...s, seed: nextSeed, attacks: [] }, {
+          ...l, status: "neutral", enraged: false, pacifiedOnce: true, attackCooldownMs: 1500,
+        });
+        ev.push({ type: "CALMED", stage: l.stage });
+        return talkCoins(n, l.stage, COINS.GIVE, "give_coins", ev);
+      }
       return talkCoins(s, l.stage, COINS.GIVE, "give_coins", ev);
+    }
     case "secret_solved": {
       if (l.status === "tamed") return talkCoins(s, l.stage, COINS.SECRET, "secret_solved", ev);
       const hadTrust = l.trust >= TRUST.TASK;
@@ -687,7 +738,7 @@ function negotiate(s: GameState, event: NegotiationEvent, source: "ai" | "offlin
       let n = withLegend(s, {
         ...l, trust,
         ...(autoTask && !l.taskActive ? { taskActive: true, taskProgressMs: 0 } : {}),
-        ...(l.status === "hostile" ? { status: "neutral" as const, attackCooldownMs: 1500 } : {}),
+        ...(l.status === "hostile" ? { status: "neutral" as const, enraged: false, pacifiedOnce: true, attackCooldownMs: 1500 } : {}),
       });
       if (l.status === "hostile") { ev.push({ type: "CALMED", stage: l.stage }); n = { ...n, attacks: [] }; }
       if (hadTrust) return tame(n, l.stage, ev);
