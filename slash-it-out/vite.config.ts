@@ -3,6 +3,7 @@ import { join, normalize } from "node:path";
 import { createRequire } from "node:module";
 import { defineConfig, type Plugin } from "vite";
 import { inobServerPlugin } from "@inob/proxy/vite";
+import { localServices } from "./scripts/local-services";
 
 /**
  * objects/ lives inside the Vite root, so keep Vite's static server away from it: object files
@@ -47,7 +48,7 @@ function mediapipeWasm(): Plugin {
 export default defineConfig({
   root: import.meta.dirname,
   base: process.env["VITE_BASE"] || "/",
-  plugins: [keepObjectsPrivate(), mediapipeWasm(), inobServerPlugin({ objectsDir: "./objects" })],
+  plugins: [keepObjectsPrivate(), mediapipeWasm(), inobServerPlugin({ objectsDir: "./objects" }), localServices()],
   server: { port: 5182 },
   preview: { port: 4182 },
   build: { target: "es2022", outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 2000 },

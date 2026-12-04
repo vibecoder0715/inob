@@ -34,11 +34,13 @@ Synthesizer: `skeleton-tools/sfx/synth.ts` (deterministic seeded oscillators, FM
 | App | Files | Script |
 | --- | --- | --- |
 | Dr. Bonez | `objects/dr-bonez/sounds/{rattle,correct,wrong,detach,attach,xray,bell}.wav` | `dr-bonez/scripts/make-sounds.ts` |
-| Slash It Out! | `objects/*/sounds/*.wav` (except third-party `hit.wav` noted below) and `public/sfx/{victory,defeat,transform,deflect}.wav` | `slash-it-out/scripts/make-sounds.ts` |
+| Slash It Out! | `objects/*/sounds/*.wav` (including `viper/sounds/sss.wav`, except third-party `hit.wav` noted below) and `public/sfx/{victory,defeat,transform,deflect}.wav` | `slash-it-out/scripts/make-sounds.ts` |
 
-### External Reference Audio Clips
+### Voice Reference & External Audio Clips
 
-The following pre-processed audio assets inside the app folders were derived from external audio sources for local testing and voice-cloning reference:
+The following audio assets inside the app folders are used for local testing and GPT-SoVITS voice cloning:
 - `dr-bonez/objects/dr-bonez/voice/ref.wav` (processed from a pre-existing ghost-hunter voice line clip for local GPT-SoVITS voice cloning).
-- `slash-it-out/public/sfx/hit.ogg` (and `hit.wav`) and `slash-it-out/objects/*/voice/ref.wav` (processed from pre-existing SFX / reference clips for local GPT-SoVITS voice cloning).
-Please replace `voice/ref.wav` and `hit.ogg` with your own licensed or CC0 audio if redistributing builds publicly.
+- `slash-it-out/objects/viper/voice/ref.wav` & `slash-it-out/objects/lavars-{normal,rage}/voice/ref.wav` (generated from Apache-2.0 Kokoro-82M neural TTS + procedural DSP timbre sculpting; non-copyrighted).
+- `slash-it-out/objects/aegis-{normal,weaponized}/voice/ref.wav` (generated from local speech synthesis for robotic voice reference).
+- `slash-it-out/public/sfx/hit.ogg` (and `hit.wav`) (pre-existing SFX clip).
+Please replace `dr-bonez/voice/ref.wav` and `hit.ogg` with your own licensed or CC0 audio if redistributing builds publicly.

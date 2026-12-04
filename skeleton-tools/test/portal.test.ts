@@ -52,6 +52,7 @@ describe("combined portal server", () => {
         expect(home).toContain("View GitHub");
         expect(home).toContain("https://github.com/vibecoder0715/inob");
         expect(home).toContain("I made these two apps:");
+        expect(home).toContain("Note: The voice used is Browser Voices, customized voices requires dedicated GPU, so run it locally using the project in my Github!");
         expect(home).toContain("/dr-bonez/");
         expect(home).toContain("/slash-it-out/");
 

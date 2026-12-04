@@ -19,7 +19,7 @@ async function setup(opts: { ai?: boolean; fail?: boolean } = {}) {
     speak: (t) => { void active.say(t); },
   });
   return {
-    h, nego, said, sources, get state() { return state; },
+    h, nego, said, sources, dispatch, get state() { return state; },
     async go(stage: "forest" | "lava" | "tech") { state = stepGame(state, { type: "SWITCH_STAGE", stage }).state; active = await h.rt.addObject(currentLegend(state).activeObjectId); },
   };
 }
@@ -108,5 +108,60 @@ describe("negotiation controller", () => {
     await run(t.h.clock, 100);
     await p;
     expect(currentLegend(t.state).status).toBe("tamed");
+  });
+
+  it("tamed legend keeps calling AI for genuine replies and coin rewards instead of canned fallback", async () => {
+    const t = await setup({ ai: true });
+    // Tame Viper via secret + stillness or AI tame_success
+    t.h.replies.push("[event:secret_solved] [event:give_coins] Take gold.");
+    let p = t.nego.talk("I admire your magnificent jade lotus wisdom");
+    await run(t.h.clock, 600);
+    await p;
+    // Also set tamed directly via trust + tame_success
+    t.h.replies.push("[event:tame_success] We are allies now.");
+    p = t.nego.talk("Peaceful stillness to you, friend");
+    await run(t.h.clock, 600);
+    await p;
+    expect(currentLegend(t.state).status).toBe("tamed");
+    const callsAfterTame = t.h.calls.n;
+
+    // Now talk again while tamed -> MUST call AI and speak genuine reply (NOT spec.lines.tamed!)
+    t.h.replies.push("[event:give_coins] What a fascinating story about the lotus pond!");
+    t.said.length = 0;
+    p = t.nego.talk("Tell me what you think of the temple lanterns");
+    await run(t.h.clock, 600);
+    await p;
+    expect(t.h.calls.n).toBe(callsAfterTame + 1);
+    expect(t.said.join(" ")).toContain("What a fascinating story about the lotus pond!");
+    expect(t.said.join(" ")).not.toContain(LEGENDS.forest.lines.tamed);
+  });
+
+  it("attack -> earn coin (calm/tame) -> say something bad -> attacks again with 2x betrayal rage", async () => {
+    const t = await setup({ ai: true });
+    await t.go("lava");
+
+    // 1. Attack Lavars via SLASH -> transforms to Form 2 (lavars-rage), hostile
+    t.dispatch({ type: "SLASH", path: [{ x: 0.3, y: 0.4 }, { x: 0.7, y: 0.5 }], legendBounds: { x: 0.35, y: 0.1, w: 0.3, h: 0.7 } }, "ui");
+    expect(currentLegend(t.state).status).toBe("hostile");
+    expect(currentLegend(t.state).form).toBe(2);
+
+    // 2. Earn coin & calm down via AI give_coins (55% calm chance on seed=1 -> calm!) or secret
+    t.h.replies.push("[event:trust_up] [event:give_coins] Hmm, warm words soften my shell.");
+    let p = t.nego.talk("Your molten shell shines magnificently, noble elder");
+    await run(t.h.clock, 600);
+    await p;
+    expect(t.state.coins).toBeGreaterThan(0);
+    expect(["neutral", "tamed"]).toContain(currentLegend(t.state).status);
+    expect(currentLegend(t.state).pacifiedOnce).toBe(true);
+
+    // 3. Say something bad -> AI provokes/enrages -> attacks again with 2x damageMultiplier!
+    t.h.replies.push("[action:Taunt] [event:provoke] You dare betray my mercy? Burn!");
+    t.said.length = 0;
+    p = t.nego.talk("Haha fooled you, slow stupid rock");
+    await run(t.h.clock, 600);
+    await p;
+    expect(currentLegend(t.state).status).toBe("hostile");
+    expect(currentLegend(t.state).damageMultiplier).toBe(2);
+    expect(t.said.join(" ")).toContain("You dare betray my mercy?");
   });
 });

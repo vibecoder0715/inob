@@ -28,16 +28,17 @@ ai:
   actions: [Idle, Taunt, Attack, Bow]
 voice:
   provider: gpt-sovits
-  base_url: http://127.0.0.1:9880
+  base_url: http://127.0.0.1:9881
   ref_audio: voice/ref.wav
   ref_text: voice/ref.txt
   text_lang: en
-  prompt_lang: zh
-  speed: 0.95
+  prompt_lang: en
+  speed: 0.98
   fallback: { preset: girl, pitch: 1.48, rate: 1.06, lang: en-US }
 sounds:
   hit: sounds/hit.wav
   spit: sounds/spit.wav
   hiss: sounds/hiss.wav
+  sss: sounds/sss.wav
   tame: sounds/tame.wav
   die: sounds/die.wav

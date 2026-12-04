@@ -52,6 +52,20 @@ const hiss: Gen = () => {
   return shape(biquad(noise(len, 41), "hp", (t) => 3500 + 2000 * Math.sin(Math.PI * t / len)), (t) => env(t, 0.18, len, 1.2) * (0.75 + 0.25 * Math.sin(t * 38)));
 };
 
+// Pregenerated serpent "sss / zzzz" vocal hiss used whenever Viper says "Sss..."
+const sss: Gen = () => {
+  const len = 0.52;
+  const air = shape(
+    biquad(biquad(noise(len, 42), "hp", () => 3400), "bp", (t) => 5600 - 1100 * (t / len), 1.3),
+    (t) => env(t, 0.035, len, 1.35) * (0.72 + 0.28 * Math.sin(t * TAU * 36)),
+  );
+  const buzz = shape(
+    biquad(osc((t) => 225 - 25 * (t / len), "saw", len), "bp", (t) => 2800 + 900 * Math.sin(t * 14), 1.8),
+    (t) => env(t, 0.03, len, 1.4) * (0.65 + 0.35 * Math.sin(t * TAU * 42)),
+  );
+  return mix(len, [{ x: air, gain: 0.95 }, { x: buzz, gain: 0.38 }]);
+};
+
 const roar: Gen = () => echo(growl(105, 1.4, 51, 0.5), 0.09, 0.3, 0.25, 0.3);
 const roarDeep: Gen = () => {
   const len = 2.0;
@@ -136,7 +150,7 @@ const transform: Gen = () => {
 };
 
 const OBJECT_SOUNDS: Record<string, Record<string, Gen>> = {
-  viper: { hit, spit, hiss, tame, die },
+  viper: { hit, spit, hiss, sss, tame, die },
   "lavars-normal": { hit, roar, tame },
   "lavars-rage": { hit, roar_deep: roarDeep, slam, rock, tame, die },
   "aegis-normal": { hit, scan, tame },

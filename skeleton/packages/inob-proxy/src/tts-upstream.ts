@@ -36,13 +36,23 @@ export async function synthesize(v: ServerVoice, text: string, fetchFn: FetchLik
   switch (v.provider) {
     case "gpt-sovits": {
       if (!v.refAudioPath) throw new TtsError("ref_audio_missing", "gpt-sovits needs voice.ref_audio (a 3–10 s clip in the object folder) and voice.ref_text");
-      const base = trim(v.base_url ?? DEFAULT_URLS["gpt-sovits"]);
+      const primary = trim(v.base_url ?? DEFAULT_URLS["gpt-sovits"]);
       const lang = v.text_lang ?? "en";
-      const res = await call(fetchFn, `${base}/tts`, json({
-        text, text_lang: lang, ref_audio_path: v.refAudioPath, prompt_text: v.refText ?? "", prompt_lang: v.prompt_lang ?? lang,
-        media_type: "wav", streaming_mode: false, text_split_method: "cut5", batch_size: 1, speed_factor: v.speed ?? 1,
-      }), "GPT-SoVITS");
-      return bytesOf(res, "audio/wav");
+      const synthesizeAt = async (base: string): Promise<Synthesized> => {
+        const res = await call(fetchFn, `${base}/tts`, json({
+          text, text_lang: lang, ref_audio_path: v.refAudioPath, prompt_text: v.refText ?? "", prompt_lang: v.prompt_lang ?? lang,
+          media_type: "wav", streaming_mode: false, text_split_method: "cut5", batch_size: 1, speed_factor: v.speed ?? 1,
+        }), "GPT-SoVITS");
+        return bytesOf(res, "audio/wav");
+      };
+      try {
+        return await synthesizeAt(primary);
+      } catch (e) {
+        if (e instanceof TtsError && e.code === "tts_unreachable" && isLocalUrl(primary) && primary !== DEFAULT_URLS["gpt-sovits"]) {
+          return synthesizeAt(DEFAULT_URLS["gpt-sovits"]);
+        }
+        throw e;
+      }
     }
     case "alltalk": {
       const base = trim(v.base_url ?? DEFAULT_URLS.alltalk);

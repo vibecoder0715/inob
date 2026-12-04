@@ -2,7 +2,7 @@
 // neutral/copycat conversation earns 0 coins, anger triggers combat), instant combat/movement context
 // feeding, local combat roasts, and threshold-gated Gemini/LLM combat reactions (30 hits / 20 moves).
 import type { ObjectHandle, Runtime } from "@inob/runtime";
-import { LAVARS_RIDDLES, LEGENDS, TRUST, type StageId } from "./legend-roster.ts";
+import { COINS, LAVARS_RIDDLES, LEGENDS, TRUST, type StageId } from "./legend-roster.ts";
 import { WEAPONS, type WeaponId } from "./bosses/schema.ts";
 import {
   NEGOTIATION_EVENTS, currentLegend, rageWordMatched, riddleCorrect, secretMatched,
@@ -81,8 +81,8 @@ export interface NegotiationController {
 }
 
 const SLICE_ROAST_COOLDOWN_MS = 5500;
-const TALK_AI_TIMEOUT_MS = 6500;
-const COMBAT_AI_TIMEOUT_MS = 3500;
+const TALK_AI_TIMEOUT_MS = 25000;
+const COMBAT_AI_TIMEOUT_MS = 12000;
 
 export function createNegotiationController(d: NegotiationDeps): NegotiationController {
   let turn = 0;
@@ -130,16 +130,27 @@ export function createNegotiationController(d: NegotiationDeps): NegotiationCont
     const repeated = clean.length > 0 && recentTalks.has(clean);
     const lines = [
       `${spec.actTitle} (${spec.actSubtitle}). Form ${l.form}, Phase ${l.phase}/3, enraged=${l.enraged}, status=${l.status}, HP=${l.hp}/${l.maxHp}.`,
-      `Trust in player: ${l.trust}/100. Coins awarded here: ${l.totalCoinsAwarded}/200. Player coins: ${s.coins}/${500}, player HP: ${s.playerHp}.`,
+      `Trust in player: ${l.trust}/100. Coins awarded here: ${l.totalCoinsAwarded}/${COINS.PER_LEGEND}. Player coins: ${s.coins}/${COINS.WIN}, player HP: ${s.playerHp}.`,
       combatSummary(),
-      `Freedom rule: respond naturally in character. ONLY emit [event:give_coins] (+20 coins) if you feel genuinely happy, delighted, or impressed. Do NOT emit [event:give_coins] for neutral talk, generic greetings, coin begging, or imitating/repeating words.${repeated ? " Note: the player just repeated/imitated an earlier phrase — do NOT reward coins." : ""}`,
-      `If you feel angry, mocked, or provoked (keywords or attitude), emit [action:Taunt] with [event:provoke] or [event:enrage] to turn hostile and attack!`,
+      `Freedom rule: respond naturally in character to what the player just said (do not fall back to canned lines). ${
+        l.totalCoinsAwarded >= COINS.PER_LEGEND
+          ? `Realm coin cap (${COINS.PER_LEGEND}/${COINS.PER_LEGEND}) is already reached — keep conversing genuinely without emitting [event:give_coins].`
+          : `ONLY emit [event:give_coins] (+20 coins) if you feel genuinely happy, delighted, or impressed. Do NOT emit [event:give_coins] for neutral talk, generic greetings, coin begging, or imitating/repeating words.${repeated ? " Note: the player just repeated/imitated an earlier phrase — do NOT reward coins." : ""}`
+      }`,
+      `If you feel angry, mocked, insulted, or provoked (keywords or rude attitude), ALWAYS emit [action:Taunt] with [event:provoke] or [event:enrage] to turn hostile and attack!`,
       `Pacifist secret clues: ${spec.secrets.keywords.join(", ")}.`,
     ];
-    if (spec.task.kind === "riddle") {
+    if (l.status === "tamed") {
+      lines.push("Status note: you are currently TAMED / friendly allies. Chat genuinely in character! If the player insults, mocks, threatens, or betrays you, emit [action:Taunt] with [event:provoke] or [event:enrage] to attack at 2x betrayal rage.");
+    } else if (l.pacifiedOnce && l.status === "neutral") {
+      lines.push("Status note: you recently calmed down and spared the player. If they insult, mock, or threaten you now, emit [action:Taunt] with [event:provoke] or [event:enrage] to attack at 2x betrayal rage.");
+    } else if (l.status === "hostile") {
+      lines.push("Status note: you are currently hostile and attacking. Stay fierce in character unless genuinely moved ([event:trust_up] or [event:give_coins]).");
+    }
+    if (spec.task.kind === "riddle" && l.status !== "tamed") {
       lines.push(`Your volcanic riddle: ${LAVARS_RIDDLES[l.riddle % LAVARS_RIDDLES.length]!.question} Only emit [event:tame_success] if they answer correctly.`);
     }
-    if (l.trust < TRUST.AI_TAME) lines.push("Trust is not high enough for [event:tame_success] yet.");
+    if (l.status !== "tamed" && l.trust < TRUST.AI_TAME) lines.push("Trust is not high enough for [event:tame_success] yet.");
     return lines;
   };
 
@@ -174,20 +185,22 @@ export function createNegotiationController(d: NegotiationDeps): NegotiationCont
       if (l.status === "slain") return;
       const spec = LEGENDS[l.stage];
 
+      const obj = d.active();
+      const aiOn = !!(obj && d.rt.features.ai && obj.hasAI);
+      const evSource: "ai" | "offline" = aiOn ? "ai" : "offline";
+
       if (spec.task.kind === "riddle" && l.status !== "tamed" && l.trust >= TRUST.TASK && riddleCorrect(l.riddle, text)) {
         d.dispatch({ type: "ANSWER_RIDDLE", text }, "ui");
         return;
       }
       const triggeredRage = rageWordMatched(l.stage, text);
-      if (triggeredRage) d.dispatch({ type: "NEGOTIATE", event: "enrage", source: "offline" }, "offline");
+      if (triggeredRage) d.dispatch({ type: "NEGOTIATE", event: "enrage", source: evSource }, evSource);
 
       const matchedSecret = !triggeredRage && l.status !== "tamed" && secretMatched(l.stage, text);
-      if (matchedSecret) d.dispatch({ type: "NEGOTIATE", event: "secret_solved", source: "offline" }, "offline");
+      if (matchedSecret) d.dispatch({ type: "NEGOTIATE", event: "secret_solved", source: evSource }, evSource);
 
-      const obj = d.active();
       const sNow = d.state();
       const lNow = sNow.legends[l.stage];
-      if (lNow.status === "tamed") { d.speak(spec.lines.tamed, "Offline"); return; }
 
       const clean = norm(text).trim();
       const repeated = clean.length > 0 && recentTalks.has(clean);
@@ -203,11 +216,17 @@ export function createNegotiationController(d: NegotiationDeps): NegotiationCont
       const fallbackSpeak = () => {
         if (triggeredRage) { d.speak(spec.lines.enraged, "Offline"); return; }
         if (matchedSecret) { d.speak(spec.lines.secret, "Offline"); return; }
+        if (lNow.status === "tamed") {
+          const m = matchOfflineNegotiation(lNow.stage, lNow.form, text, turn++);
+          if (m.event) offline(m);
+          else d.speak(spec.lines.tamed, "Offline");
+          return;
+        }
         if (repeated) { d.speak(spec.lines.unknown, "Offline"); return; }
         offline(matchOfflineNegotiation(lNow.stage, lNow.form, text, turn++));
       };
 
-      if (obj && d.rt.features.ai && obj.hasAI) {
+      if (aiOn && obj) {
         let aiHandled = false;
         const status = await queue.enqueue({
           priority: SpeechPriority.USER_TURN,

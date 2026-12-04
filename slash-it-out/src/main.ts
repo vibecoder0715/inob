@@ -19,6 +19,7 @@ import "@fontsource/rajdhani/600.css";
 import "@fontsource/rajdhani/700.css";
 import "./styles.css";
 import { createAudioPool } from "./audio-pool.ts";
+import { createLegendVoice } from "./legend-voice.ts";
 import { createSpeechQueue, SpeechPriority } from "./speech-queue.ts";
 import { WEAPONS, appUrl, type WeaponId } from "./bosses/schema.ts";
 import { LAVARS_RIDDLES, LEGENDS, formOf } from "./legend-roster.ts";
@@ -78,10 +79,12 @@ async function main(): Promise<void> {
   hud.setBusy("Summoning the Local Legends...");
 
   const stage = await createStage(hud.stageHost, { background: null });
+  const voice = createLegendVoice("/api");
   const rt = createRuntime({
     stage,
     features: { ai: settings.ai, tts: settings.tts, mic: true, camera: true },
     pauseOnHidden: true,
+    transports: { tts: voice.tts },
   });
   const reduced = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -173,8 +176,10 @@ async function main(): Promise<void> {
           const l = state.legends[e.stage];
           if (l.status === "slain") { o.play("Death", { hold: true }); o.render.setOpacity(0.35); return; }
           if (l.status === "tamed") { speak(LEGENDS[e.stage].lines.tamed.split(".")[0] + ".", SpeechPriority.CRITICAL); return; }
-          speak(l.form === 2 ? LEGENDS[e.stage].lines.form2Intro ?? LEGENDS[e.stage].lines.provoked : LEGENDS[e.stage].lines.intro, SpeechPriority.ROAST);
+          const introLine = l.form === 2 ? LEGENDS[e.stage].lines.form2Intro ?? LEGENDS[e.stage].lines.provoked : LEGENDS[e.stage].lines.intro;
+          speak(introLine, SpeechPriority.ROAST);
           updateAnchor();
+          if (rt.features.tts) void voice.warm(e.objectId, [introLine, LEGENDS[e.stage].lines.hit[0]!, LEGENDS[e.stage].lines.taskStart]);
         });
         break;
       case "ACT_BANNER":
@@ -286,7 +291,7 @@ async function main(): Promise<void> {
         hud.flash("#ff1a1a");
         hud.shake(380, 0.75);
         hud.toast(`BETRAYED! Enemy enraged — ${e.damageMultiplier}x damage!`, "bad");
-        speak(spec.lines.guilt, SpeechPriority.CRITICAL);
+        if (lastSource !== "ai") speak(spec.lines.guilt, SpeechPriority.CRITICAL);
         break;
       case "TASK_STARTED":
         speak(spec.task.kind === "riddle" ? `${spec.lines.taskStart} ${LAVARS_RIDDLES[currentLegend(state).riddle % LAVARS_RIDDLES.length]!.question}` : spec.lines.taskStart);
@@ -628,6 +633,7 @@ async function main(): Promise<void> {
   }
 
   await scenes.enterStage("forest", LEGENDS.forest.form1.objectId);
+  if (settings.tts) void voice.warm(LEGENDS.forest.form1.objectId, [LEGENDS.forest.lines.intro]);
   hud.setBusy(null);
   render();
   requestAnimationFrame(frame);

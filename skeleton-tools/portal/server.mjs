@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Unified single-process server for Render (and local production testing):
 // - Shares one @inob/proxy registry (Dr. Bonez + Slash It Out objects), Gemini multi-key rotator,
 //   and 100 req/user/day AI rate limiter under /api.
