@@ -24,7 +24,7 @@ export const ManifestSchema = z.object({
   scanner_version: z.string(),
   object_id: z.string().min(1),
   model_type: z.enum(["glb", "vrm", "sprite"]),
-  source_hashes: z.record(z.string()),
+  source_hashes: z.record(z.string(), z.string()),
   actions: z.array(Action).min(1, "manifest needs at least one action"),
   expressions: z.array(z.string()),
   parts: z.array(z.object({ name: z.string().min(1), kind: z.enum(["mesh", "node"]) }).strict()),

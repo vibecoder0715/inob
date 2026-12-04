@@ -1,4 +1,4 @@
-**Demo link:** `<demo-deployment-link>`
+**Demo link:** https://inob.onrender.com
 
 > **Note:** The voice in the public web demo is browser-generated (Web Speech API), because customized voice cloning via GPT-SoVITS requires a dedicated GPU running locally.
 

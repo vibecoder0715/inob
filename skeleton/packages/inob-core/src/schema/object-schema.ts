@@ -70,9 +70,9 @@ export type VoiceConfig = z.infer<typeof VoiceBlock>;
 export type VoiceFallbackConfig = Exclude<VoiceConfig["fallback"], false | undefined>;
 const Voice = z.union([z.literal("none"), VoiceBlock]);
 const keyed = <V extends z.ZodTypeAny>(re: RegExp, v: V) =>
-  z.record(v).superRefine((obj, ctx) => {
+  z.record(z.string(), v).superRefine((obj, ctx) => {
     for (const k of Object.keys(obj)) {
-      if (!re.test(k)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `invalid name "${k}"`, path: [k] });
+      if (!re.test(k)) ctx.addIssue({ code: "custom", message: `invalid name "${k}"`, path: [k] });
     }
   });
 export const ObjectSchema = z.object({
@@ -84,7 +84,7 @@ export const ObjectSchema = z.object({
   /** Add hop / spin / shake / lunge / squash / idle-bob even when the model has clips. */
   procedural: z.boolean().default(false),
   /** Friendly name -> clip name in the model. */
-  alias: z.record(z.string()).optional(),
+  alias: z.record(z.string(), z.string()).optional(),
   /** Inline personality text, or a relative .md/.txt file in the object folder. */
   persona: z.string().optional(),
   brain: z.array(BrainEntry).optional(),

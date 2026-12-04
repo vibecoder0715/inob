@@ -72,8 +72,9 @@ function parseInner(text: string): Result<ObjectConfig> {
   const parsed = ObjectSchema.safeParse(js);
   if (!parsed.success) {
     const errors = parsed.error.issues.map((zi) => {
-      const path = zi.path.join(".");
-      return issue("E_SCHEMA", zi.message, path, "error", locatePath(doc, zi.path, text));
+      const segs = zi.path.map((seg) => (typeof seg === "symbol" ? String(seg) : seg));
+      const path = segs.join(".");
+      return issue("E_SCHEMA", zi.message, path, "error", locatePath(doc, segs, text));
     });
     return err(errors);
   }
