@@ -316,7 +316,7 @@ function tame(s: GameState, stage: StageId, ev: GameEvent[]): GameState {
     { ...l, status: "tamed", enraged: false, weakPoint: null, taskActive: false, taskProgressMs: 0, trust: TRUST.MAX },
   );
   let got: number;
-  [n, got] = award(n, stage, COINS.PER_LEGEND);
+  [n, got] = award(n, stage, COINS.TAME);
   n = { ...n, stats: { ...n.stats, tamed: n.stats.tamed + 1 } };
   ev.push({ type: "LEGEND_TAMED", stage, coins: got });
   return scheduleNextAct(n, stage, "tamed", ev);
@@ -349,7 +349,7 @@ function applyLegendDamage(s0: GameState, stage: StageId, rawDamage: number, wea
   const nextHp = Math.min(next.maxPlayerHp, next.playerHp + DEFEAT_HEAL_HP);
   const healed = nextHp - next.playerHp;
   let got: number;
-  [next, got] = award(next, stage, COINS.PER_LEGEND);
+  [next, got] = award(next, stage, COINS.SLAY);
   next = { ...next, playerHp: nextHp, stats: { ...next.stats, slain: next.stats.slain + 1 } };
   ev.push({ type: "LEGEND_SLAIN", stage, coins: got, healed });
   return scheduleNextAct(next, stage, "slain", ev);

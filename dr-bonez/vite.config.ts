@@ -20,6 +20,7 @@ const whisperProxy = { "/whisper": { target: `http://127.0.0.1:${WHISPER_PORT}`,
 
 export default defineConfig({
   root: import.meta.dirname,
+  base: process.env["VITE_BASE"] || "/",
   plugins: [keepObjectsPrivate(), inobServerPlugin({ objectsDir: "./objects" }), localServices(`${import.meta.dirname}/objects/dr-bonez`)],
   server: { port: 5181, proxy: whisperProxy },
   preview: { port: 4181, proxy: whisperProxy },

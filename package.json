@@ -17,6 +17,8 @@
   ],
   "scripts": {
     "build": "tsc -b && npm run typecheck --workspaces --if-present",
+    "build:render": "node skeleton-tools/portal/build.mjs",
+    "start": "node skeleton-tools/portal/server.mjs",
     "typecheck": "tsc -b && npm run typecheck --workspaces --if-present",
     "pretest": "tsc -b",
     "test": "vitest run",

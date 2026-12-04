@@ -3,6 +3,7 @@
 import type { Clock, ObjectHandle, Runtime } from "@inob/runtime";
 import type { LightingPreset, Stage, StageRect, Vec3 } from "@inob/adapters/render";
 import { LEGENDS, nextStageOf, type StageId } from "./legend-roster.ts";
+import { appUrl } from "./bosses/schema.ts";
 import type { DodgeLane, GameState, Rect } from "./game-engine.ts";
 
 export const FORM2_SCALE = 1.24;
@@ -46,6 +47,7 @@ export interface SceneManager {
   setRage(raged: boolean): void;
   defeat(objectId: string): Promise<void>;
   legendBounds(): Rect | null;
+  clearCache(): void;
   relayout(): void;
 }
 
@@ -69,6 +71,7 @@ export function createSceneManager(d: SceneManagerDeps): SceneManager {
   let lastRotAt = 0;
   const scaleOf = new Map<string, number>();
   const warmed = new Set<string>();
+  let lastStage: StageId | null = null;
   const scheduleIdle = (fn: () => void) => {
     const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => unknown }).requestIdleCallback;
     if (typeof ric === "function") { ric(fn, { timeout: 1500 }); return; }
@@ -92,9 +95,9 @@ export function createSceneManager(d: SceneManagerDeps): SceneManager {
   const prewarmFor = (stage: StageId) => {
     scheduleIdle(() => {
       for (const art of [
-        "/art/arena-forest-normal.png", "/art/arena-forest-rage.png",
-        "/art/arena-lava-normal.png", "/art/arena-lava-rage.png",
-        "/art/arena-tech-normal.png", "/art/arena-tech-rage.png",
+        appUrl("art/arena-forest-normal.png"), appUrl("art/arena-forest-rage.png"),
+        appUrl("art/arena-lava-normal.png"), appUrl("art/arena-lava-rage.png"),
+        appUrl("art/arena-tech-normal.png"), appUrl("art/arena-tech-rage.png"),
       ]) prewarmUrl(art, true);
       const spec = LEGENDS[stage];
       if (spec.form2) prewarmObject(spec.form2.objectId);
@@ -138,7 +141,18 @@ export function createSceneManager(d: SceneManagerDeps): SceneManager {
       d.stage?.setLighting(spec.lighting as LightingPreset);
       d.stage?.resetCamera({ instant: true });
       const prev = activeId;
-      if (prev && prev !== objectId) await d.rt.removeObject(prev);
+      const reachedNewLegend = lastStage !== null && lastStage !== stage;
+      lastStage = stage;
+      if (prev) {
+        const prevObj = d.rt.object(prev);
+        if (prevObj) {
+          prevObj.stopSpeaking();
+          prevObj.clearHistory();
+          prevObj.clearContext();
+        }
+        if (prev !== objectId) await d.rt.removeObject(prev);
+      }
+      if (reachedNewLegend) api.clearCache();
       scaleOf.set(objectId, spec.form2?.objectId === objectId ? FORM2_SCALE : 1);
       applySlots([objectId]);
       const h = await d.rt.addObject(objectId);
@@ -148,6 +162,12 @@ export function createSceneManager(d: SceneManagerDeps): SceneManager {
       d.stage?.setObjectRotationY?.(objectId, 0, { instant: true });
       prewarmFor(stage);
       return h;
+    },
+    clearCache() {
+      warmed.clear();
+      for (const k of [...scaleOf.keys()]) {
+        if (k !== activeId) scaleOf.delete(k);
+      }
     },
 
     async transform(stage, fromId, toId, note) {

@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { startPortalServer } from "../portal/server.mjs";
+
+const ROOT = path.resolve(import.meta.dirname, "..", "..");
+const HAS_APPS = existsSync(path.join(ROOT, "dr-bonez", "objects")) && existsSync(path.join(ROOT, "slash-it-out", "objects"));
+const BUILT = existsSync(path.join(ROOT, "skeleton-tools", "portal", "dist", "index.html"))
+  && existsSync(path.join(ROOT, "dr-bonez", "dist", "index.html"))
+  && existsSync(path.join(ROOT, "slash-it-out", "dist", "index.html"));
+
+describe("combined portal server", () => {
+  it.skipIf(!HAS_APPS)("loads shared objects, routes / /dr-bonez /slash-it-out, and serves media", async () => {
+    const srv = await startPortalServer({
+      root: ROOT,
+      host: "127.0.0.1",
+      port: 0,
+      hosted: true,
+    });
+    const base = `http://127.0.0.1:${srv.port}`;
+    try {
+      const h = await fetch(`${base}/health`).then((r) => r.json() as Promise<{ ok: boolean; objects: number; apps: string[] }>);
+      expect(h.ok).toBe(true);
+      expect(h.objects).toBe(6);
+      expect(h.apps).toEqual(["dr-bonez", "slash-it-out"]);
+
+      const objs = await fetch(`${base}/api/objects`).then((r) => r.json() as Promise<{ objects: { id: string }[] }>);
+      const ids = objs.objects.map((o) => o.id).sort();
+      expect(ids).toEqual(["aegis-normal", "aegis-weaponized", "dr-bonez", "lavars-normal", "lavars-rage", "viper"]);
+
+      const media = await fetch(`${base}/media/inob-logo.png`);
+      expect(media.status).toBe(200);
+      expect(media.headers.get("content-type")).toContain("image/png");
+
+      const redirBonez = await fetch(`${base}/dr-bonez`, { redirect: "manual" });
+      expect(redirBonez.status).toBe(302);
+      expect(redirBonez.headers.get("location")).toBe("/dr-bonez/");
+
+      const redirSlash = await fetch(`${base}/slash-it-out`, { redirect: "manual" });
+      expect(redirSlash.status).toBe(302);
+      expect(redirSlash.headers.get("location")).toBe("/slash-it-out/");
+
+      if (BUILT) {
+        const home = await fetch(`${base}/`).then((r) => r.text());
+        expect(home).toContain("View GitHub");
+        expect(home).toContain("https://github.com/vibecoder0715/inob");
+        expect(home).toContain("I made these two apps:");
+        expect(home).toContain("/dr-bonez/");
+        expect(home).toContain("/slash-it-out/");
+
+        const bonezHtml = await fetch(`${base}/dr-bonez/`).then((r) => r.text());
+        expect(bonezHtml).toContain("/dr-bonez/assets/");
+
+        const slashHtml = await fetch(`${base}/slash-it-out/`).then((r) => r.text());
+        expect(slashHtml).toContain("/slash-it-out/assets/");
+      }
+    } finally {
+      await srv.close();
+    }
+  });
+});

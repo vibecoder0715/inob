@@ -18,7 +18,7 @@ import "@fontsource/rajdhani/700.css";
 import "./styles.css";
 import { createAudioPool } from "./audio-pool.ts";
 import { createSpeechQueue, SpeechPriority } from "./speech-queue.ts";
-import { WEAPONS, type WeaponId } from "./bosses/schema.ts";
+import { WEAPONS, appUrl, type WeaponId } from "./bosses/schema.ts";
 import { LAVARS_RIDDLES, LEGENDS, formOf } from "./legend-roster.ts";
 import { currentLegend, initGameState, stepGame, type GameAction, type GameEvent, type GameState } from "./game-engine.ts";
 import { createSceneManager } from "./stage-scene-manager.ts";
@@ -34,6 +34,17 @@ const STEP_MS = 1000 / 60;
 
 async function main(): Promise<void> {
   const root = document.getElementById("app")!;
+  const artVars: Record<string, string> = {
+    "--art-forest-normal": `url("${appUrl("art/arena-forest-normal.png")}")`,
+    "--art-forest-rage": `url("${appUrl("art/arena-forest-rage.png")}")`,
+    "--art-lava-normal": `url("${appUrl("art/arena-lava-normal.png")}")`,
+    "--art-lava-rage": `url("${appUrl("art/arena-lava-rage.png")}")`,
+    "--art-tech-normal": `url("${appUrl("art/arena-tech-normal.png")}")`,
+    "--art-tech-rage": `url("${appUrl("art/arena-tech-rage.png")}")`,
+    "--ui-ancient-tex": `url("${appUrl("art/ui-ancient-tex.png")}")`,
+    "--ui-futuristic-tex": `url("${appUrl("art/ui-futuristic-tex.png")}")`,
+  };
+  for (const [k, v] of Object.entries(artVars)) root.style.setProperty(k, v);
   let settings: Settings = loadSettings(storage);
   if (params.get("ai") === "off") settings = { ...settings, ai: false };
   if (params.get("tts") === "off") settings = { ...settings, tts: false };
@@ -74,11 +85,11 @@ async function main(): Promise<void> {
   // Preload SFX into Web Audio buffer pool (hit uses attack_04.ogg static sound with wav fallback)
   const audioPool = createAudioPool({ maxVoices: 8, minIntervalMs: 35 });
   audioPool.preload({
-    hit: ["/sfx/hit.ogg", "/sfx/hit.wav"],
-    victory: ["/sfx/victory.wav"],
-    defeat: ["/sfx/defeat.wav"],
-    transform: ["/sfx/transform.wav"],
-    deflect: ["/sfx/deflect.wav"],
+    hit: [appUrl("sfx/hit.ogg"), appUrl("sfx/hit.wav")],
+    victory: [appUrl("sfx/victory.wav")],
+    defeat: [appUrl("sfx/defeat.wav")],
+    transform: [appUrl("sfx/transform.wav")],
+    deflect: [appUrl("sfx/deflect.wav")],
   });
   const sound = (name: string, volume = 0.8) => { audioPool.play(name, volume); };
 
@@ -125,16 +136,24 @@ async function main(): Promise<void> {
   }
 
   let lastTaskToast = 0;
+  let prevStageRendered: string | null = null;
   function handle(e: GameEvent): void {
     const obj = active();
     const spec = LEGENDS[state.currentStage];
     switch (e.type) {
       case "STAGE_ENTERED":
+        if (prevStageRendered && prevStageRendered !== e.stage) {
+          nego.resetStage();
+          speechQueue.cancelAll();
+          rt.stopAllSpeech();
+          rt.motions.clear();
+        }
+        prevStageRendered = e.stage;
         void scenes.enterStage(e.stage, e.objectId).then((o) => {
           const l = state.legends[e.stage];
           if (l.status === "slain") { o.play("Death", { hold: true }); o.render.setOpacity(0.35); return; }
           if (l.status === "tamed") { speak(LEGENDS[e.stage].lines.tamed.split(".")[0] + ".", SpeechPriority.CRITICAL); return; }
-          speak(l.form === 2 ? LEGENDS[e.stage].lines.form2Intro ?? LEGENDS[e.stage].lines.provoked : LEGENDS[e.stage].lines.intro, SpeechPriority.CRITICAL);
+          speak(l.form === 2 ? LEGENDS[e.stage].lines.form2Intro ?? LEGENDS[e.stage].lines.provoked : LEGENDS[e.stage].lines.intro, SpeechPriority.ROAST);
           updateAnchor();
         });
         break;
@@ -154,6 +173,7 @@ async function main(): Promise<void> {
         sword.spark(e.x, e.y, "#bff6ff", 22);
         sound("deflect", 0.75);
         hud.toast(e.counterDamage > 0 ? `Deflected! -${e.counterDamage}` : "Deflected!", "good");
+        nego.noteCombat({ kind: "deflect", weapon: state.weapon, detail: `deflected projectile (-${e.counterDamage} HP)` });
         break;
       case "LEGEND_HIT": {
         obj?.play("Hit");
@@ -191,6 +211,7 @@ async function main(): Promise<void> {
       case "WEAPON_CHANGED":
         sound("deflect", 0.55);
         hud.toast(`${WEAPONS[e.weapon].name} equipped!`, "info");
+        nego.noteCombat({ kind: "weapon", weapon: e.weapon, detail: `equipped ${WEAPONS[e.weapon].name}` });
         break;
       case "WEAPON_COOLDOWN":
         hud.toast(`Weapon switch cooldown: ${Math.ceil(e.remainingMs / 1000)}s`, "bad");
@@ -264,6 +285,7 @@ async function main(): Promise<void> {
         break;
       case "DODGED":
         hud.toast("Dodged!", "good");
+        nego.noteCombat({ kind: "dodge", detail: `dodged ${e.attack}` });
         break;
       case "PLAYER_DIED":
         sound("defeat");
@@ -276,8 +298,11 @@ async function main(): Promise<void> {
         rt.stopAllSpeech();
         break;
       case "REPLAYED":
+        nego.resetStage();
+        scenes.clearCache();
         speechQueue.cancelAll();
         rt.stopAllSpeech();
+        rt.motions.clear();
         break;
     }
   }
@@ -292,9 +317,23 @@ async function main(): Promise<void> {
     getWeaponSlotRects: () => hud.weaponSlotRects(),
     onHoverWeapon: (w, p) => hud.setHoverWeapon(w, p),
     input: {
-      slash: (path, fast) => dispatch({ type: "SLASH", path, legendBounds: scenes.legendBounds(), fast }),
-      lane: (lane) => dispatch({ type: "SET_LANE", lane }),
-      duck: (on) => dispatch({ type: "SET_DUCK", ducking: on }),
+      slash: (path, fast) => {
+        const stepBefore = state.legends[state.currentStage].hp;
+        dispatch({ type: "SLASH", path, legendBounds: scenes.legendBounds(), fast });
+        if (state.legends[state.currentStage].hp === stepBefore) {
+          nego.noteCombat({ kind: "slash", weapon: state.weapon, detail: fast ? "fast sword swing (missed/parried)" : "sword swing" });
+        }
+      },
+      lane: (lane) => {
+        const prevLane = state.dodgeLane;
+        dispatch({ type: "SET_LANE", lane });
+        if (lane !== prevLane) nego.noteCombat({ kind: "dodge", detail: `moved to ${lane} lane` });
+      },
+      duck: (on) => {
+        const wasDuck = state.ducking;
+        dispatch({ type: "SET_DUCK", ducking: on });
+        if (on && !wasDuck) nego.noteCombat({ kind: "duck", detail: "ducked down" });
+      },
       peace: (held) => dispatch({ type: "SET_PEACE", held }),
       selectWeapon: (weapon) => dispatch({ type: "SELECT_WEAPON", weapon }),
       autoSlash: () => autoSlash(),

@@ -9,6 +9,7 @@ coverage/
 project-*/dist/
 dr-bonez/dist/
 slash-it-out/dist/
+skeleton-tools/portal/dist/
 test-results/
 playwright-report/
 # MediaPipe wasm + model files and Poly Haven Blender caches are downloaded at dev/build time, not committed.

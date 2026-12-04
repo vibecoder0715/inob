@@ -267,11 +267,9 @@ export function createArenaHud(root: HTMLElement, initial: Settings, on: HudHand
   playFallback.addEventListener("click", () => void on.onStart(false));
   title.append(
     h(doc, "h2", {}, "SLASH IT OUT!"),
-    h(doc, "p", {}, "Three realms. Three living Local Legends. Speak their secrets for peace, or raise your hand to slash through 3 Acts."),
     camErr,
     playCam,
     playFallback,
-    h(doc, "p", { class: "note" }, "Recommended: Webcam (swipe index finger to slash, lean or duck to dodge, hover weapon bar to switch). Fallback: drag mouse to slash, A/D or ←/→ to dodge, S/↓ to duck, Space to slash, V to hold peace sign."),
   );
 
   const pause = screen("pause", "Paused");

@@ -75,7 +75,21 @@ export function buildVoiceChain(voice: AnyVoice | "none" | undefined, opts: Voic
   const list: TtsAdapter[] = [];
   if (voice && opts.serverTts && (SERVER_VOICES.has(voice.provider) || (voice.provider === "kokoro" && hasBaseUrl(voice)))) {
     const tts = opts.serverTts;
-    list.push(new AudioTts(voice.provider, (text, signal, voiceOverride) => tts({ text, voiceOverride }, signal)));
+    let serverUnsupported = false;
+    list.push(new AudioTts(
+      voice.provider,
+      async (text, signal, voiceOverride) => {
+        try { return await tts({ text, voiceOverride }, signal); }
+        catch (e) {
+          const code = (e as { code?: string })?.code ?? "";
+          if (code === "no_server_voice" || /no_server_voice|cloud mode/i.test(String((e as Error)?.message ?? e))) {
+            serverUnsupported = true;
+          }
+          throw e;
+        }
+      },
+      { available: () => !serverUnsupported },
+    ));
   }
   list.push(...(opts.extra ?? []));
   const fb = voice?.fallback;

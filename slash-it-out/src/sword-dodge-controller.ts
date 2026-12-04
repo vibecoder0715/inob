@@ -6,7 +6,7 @@ import {
   createCameraPipeline, createMediaPipePose, mapBodyPose, POSE_LANDMARKS, CENTER_DODGE,
   type BodyBaseline, type BodyDodgeState, type CameraPipeline, type CameraStartResult, type Gesture, type PoseTasksModule,
 } from "@inob/tools/vision";
-import { WEAPON_IDS, type WeaponId } from "./bosses/schema.ts";
+import { WEAPON_IDS, appUrl, type WeaponId } from "./bosses/schema.ts";
 import type { StageId } from "./legend-roster.ts";
 import type { DodgeLane, GameState, Point, Rect } from "./game-engine.ts";
 
@@ -52,7 +52,7 @@ const isTyping = (t: EventTarget | null): boolean => {
 };
 
 export const DEFAULT_MODELS = {
-  wasmBase: "/mediapipe/wasm",
+  wasmBase: appUrl("mediapipe/wasm"),
   pose: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
   hand: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
 };

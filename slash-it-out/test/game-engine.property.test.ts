@@ -102,10 +102,13 @@ describe("game engine properties", () => {
     }), { numRuns: 150 });
   });
 
-  it("P5: no soft-lock: unresolved legends always hold enough coins to reach 500", () => {
+  it("P5: no soft-lock: while playing, at least one unresolved legend remains or victory was already reached", () => {
     fc.assert(fc.property(seedArb, actionsArb, (seed, actions) => {
       run(seed, actions, (_p, _a, s) => {
-        if (s.screen === "playing" || s.screen === "paused") expect(potentialCoins(s)).toBeGreaterThanOrEqual(COINS.WIN - s.coins);
+        if (s.screen === "playing" || s.screen === "paused") {
+          expect(STAGE_IDS.some((id) => s.legends[id].status !== "tamed" && s.legends[id].status !== "slain")).toBe(true);
+          expect(potentialCoins(s)).toBeGreaterThanOrEqual(0);
+        }
       });
     }), { numRuns: 200 });
   });

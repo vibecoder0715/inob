@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: inob
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build:render
+    startCommand: npm run start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22.18.0"
+      - key: INOB_CLOUD
+        value: "1"
+      - key: api_key
+        sync: false
+      - key: api_key_2
+        sync: false
+      - key: api_key_3
+        sync: false
+      - key: api_key_4
+        sync: false
+      - key: api_key_5
+        sync: false

@@ -261,10 +261,12 @@ export const LAVARS_RIDDLES: readonly Riddle[] = [
 export const COINS = {
   WIN: 500,
   PER_LEGEND: 200,
-  TALK_CAP: 50,
-  TRUST_UP: 25,
-  GIVE: 25,
-  SECRET: 50,
+  SLAY: 200,
+  TAME: 20,
+  TALK_CAP: 100,
+  TRUST_UP: 0,
+  GIVE: 20,
+  SECRET: 20,
 } as const;
 
 export const TRUST = { TASK: 35, AI_TAME: 70, MAX: 100, STEP: 35 } as const;

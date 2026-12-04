@@ -211,15 +211,27 @@ describe("game engine", () => {
     expect(g.s.currentStage).toBe("tech");
     expect(g.s.actBanner?.act).toBe(3);
 
-    // Act III: slay Aegis-X -> Victory
+    // Act III: slay Aegis-X -> Victory (200 slain + 20 tamed + 200 slain = 420, ending mercenary; allResolved)
     g.slash(); // transform
     slayCurrent(g);
     expect(g.s.screen).toBe("victory");
-    expect(g.s.coins).toBe(600);
+    expect(g.s.coins).toBe(420);
     expect(g.events.find((e) => e.type === "VICTORY")).toEqual({ type: "VICTORY", ending: "mercenary" });
   });
 
-  it("Viper tame, secret words, rage words, and guilt", () => {
+  it("slaying all 3 Local Legends gives 600 coins (>= 500 win threshold)", () => {
+    const g = game(4);
+    slayCurrent(g);
+    g.tick(2600);
+    slayCurrent(g);
+    g.tick(2600);
+    slayCurrent(g);
+    expect(g.s.screen).toBe("victory");
+    expect(g.s.coins).toBe(600);
+    expect(g.events.find((e) => e.type === "VICTORY")).toEqual({ type: "VICTORY", ending: "genocide" });
+  });
+
+  it("Viper tame (+20), secret words (+20), rage words, and guilt", () => {
     const g = game();
     g.act({ type: "BEGIN_TASK" });
     expect(g.events.at(-1)).toEqual({ type: "NEED_TRUST", stage: "forest" });
@@ -233,7 +245,7 @@ describe("game engine", () => {
     expect(currentLegend(g.s).taskProgressMs).toBe(0);
     g.tick(5100);
     expect(currentLegend(g.s).status).toBe("tamed");
-    expect(g.s.coins).toBe(200);
+    expect(g.s.coins).toBe(COINS.SECRET + COINS.TAME);
     expect(g.slash()).toEqual([{ type: "GUILT", stage: "forest" }]);
   });
 

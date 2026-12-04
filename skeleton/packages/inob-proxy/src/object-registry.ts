@@ -36,6 +36,8 @@ export interface ServerVoice {
 export class VoiceRefError extends Error { constructor(message: string) { super(message); } }
 export interface ObjectRegistryOptions {
   objectsDir: string;
+  /** Optional extra object directories to merge into the same shared registry. */
+  objectsDirs?: string[] | undefined;
   /** Write manifest.json into object folders (default true). */
   writeManifest?: boolean;
   /** Rescan when files under objectsDir change (default false). */
@@ -70,7 +72,8 @@ async function readInside(folder: string, rel: string, max = MAX_PERSONA_BYTES):
   return readFile(abs, "utf8");
 }
 export function createObjectRegistry(o: ObjectRegistryOptions): ObjectRegistry {
-  const dir = path.resolve(o.objectsDir);
+  const dirs = [...new Set([o.objectsDir, ...(o.objectsDirs ?? [])].map((d) => path.resolve(d)))];
+  const dir = dirs[0]!;
   const log = o.log ?? (() => {});
   let objects = new Map<string, ServerObject>();
   let loadErrors: ObjectLoadError[] = [];
@@ -83,28 +86,31 @@ export function createObjectRegistry(o: ObjectRegistryOptions): ObjectRegistry {
   let closed = false;
   async function load(): Promise<void> {
     const t0 = Date.now();
-    const scan = await scanObjectsDir(dir, { writeManifest: o.writeManifest ?? true, log });
     const next = new Map<string, ServerObject>();
-    const errs: ObjectLoadError[] = scan.errors.map((e) => ({ folder: path.basename(e.folder), code: e.code, message: e.message }));
-    for (const s of scan.objects) {
-      let persona = s.config.persona ?? "";
-      if (persona && isPersonaPath(persona)) {
-        const text = await readInside(s.folder, persona.trim());
-        if (text === null) {
-          errs.push({ folder: s.dirName, code: "W_PERSONA", message: `persona file ${persona.trim()} is missing, too large, or outside the folder` });
-          persona = "";
-        } else persona = text;
+    const errs: ObjectLoadError[] = [];
+    for (const d of dirs) {
+      const scan = await scanObjectsDir(d, { writeManifest: o.writeManifest ?? true, log });
+      for (const e of scan.errors) errs.push({ folder: path.basename(e.folder), code: e.code, message: e.message });
+      for (const s of scan.objects) {
+        let persona = s.config.persona ?? "";
+        if (persona && isPersonaPath(persona)) {
+          const text = await readInside(s.folder, persona.trim());
+          if (text === null) {
+            errs.push({ folder: s.dirName, code: "W_PERSONA", message: `persona file ${persona.trim()} is missing, too large, or outside the folder` });
+            persona = "";
+          } else persona = text;
+        }
+        const assets = new Set<string>([
+          ...Object.keys(s.manifest.source_hashes),
+          ...s.manifest.sounds,
+          ...Object.values(s.config.sounds ?? {}).filter((p) => isSafeRelPath(p) && AUDIO.test(p)).map((p) => p.replace(/\\/g, "/").replace(/^\.\//, "")),
+        ]);
+        next.set(s.id, { id: s.id, dirName: s.dirName, folder: s.folder, config: s.config, manifest: s.manifest, persona, assets });
       }
-      const assets = new Set<string>([
-        ...Object.keys(s.manifest.source_hashes),
-        ...s.manifest.sounds,
-        ...Object.values(s.config.sounds ?? {}).filter((p) => isSafeRelPath(p) && AUDIO.test(p)).map((p) => p.replace(/\\/g, "/").replace(/^\.\//, "")),
-      ]);
-      next.set(s.id, { id: s.id, dirName: s.dirName, folder: s.folder, config: s.config, manifest: s.manifest, persona, assets });
     }
     objects = next;
     loadErrors = errs;
-    log(`[inob] ${next.size} object(s) from ${dir}${errs.length ? `, ${errs.length} problem(s)` : ""} in ${Date.now() - t0} ms`);
+    log(`[inob] ${next.size} object(s) from ${dirs.join(", ")}${errs.length ? `, ${errs.length} problem(s)` : ""} in ${Date.now() - t0} ms`);
     for (const e of errs) log(`[inob]   ${e.folder}: ${e.code} ${e.message}`);
   }
   async function refresh(): Promise<void> {

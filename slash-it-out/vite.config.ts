@@ -41,6 +41,7 @@ function mediapipeWasm(): Plugin {
 
 export default defineConfig({
   root: import.meta.dirname,
+  base: process.env["VITE_BASE"] || "/",
   plugins: [keepObjectsPrivate(), mediapipeWasm(), inobServerPlugin({ objectsDir: "./objects" })],
   server: { port: 5182 },
   preview: { port: 4182 },

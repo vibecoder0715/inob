@@ -33,8 +33,8 @@ export function createBonezVoice(serverUrl: string, objectId: string): BonezVoic
       cache.set(k, bytes);
       return bytes.slice(0);
     } catch (e) {
-      // If the proxy/voice server is missing (e.g. static public demo or server unreachable), stop blocking on it.
-      if (/unreachable|not_found|404|ECONNREFUSED|Failed to fetch/i.test(String((e as Error)?.message ?? e))) {
+      // If the proxy/voice server is missing or disabled in cloud mode (409 no_server_voice), stop blocking on it.
+      if (/no_server_voice|cloud mode|unreachable|not_found|404|409|ECONNREFUSED|Failed to fetch/i.test(String((e as Error)?.message ?? e))) {
         serverDown = true;
       }
       throw e;

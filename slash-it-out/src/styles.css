@@ -71,12 +71,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   transition: background 0.7s ease;
 }
 
-.arena.biome-forest .arena__backdrop { background-image: url("/art/arena-forest-normal.png"); }
-.arena.biome-forest.is-raged .arena__backdrop { background-image: url("/art/arena-forest-rage.png"); }
-.arena.biome-lava .arena__backdrop { background-image: url("/art/arena-lava-normal.png"); }
-.arena.biome-lava.is-raged .arena__backdrop { background-image: url("/art/arena-lava-rage.png"); }
-.arena.biome-tech .arena__backdrop { background-image: url("/art/arena-tech-normal.png"); }
-.arena.biome-tech.is-raged .arena__backdrop { background-image: url("/art/arena-tech-rage.png"); }
+.arena.biome-forest .arena__backdrop { background-image: var(--art-forest-normal, url("/art/arena-forest-normal.png")); }
+.arena.biome-forest.is-raged .arena__backdrop { background-image: var(--art-forest-rage, url("/art/arena-forest-rage.png")); }
+.arena.biome-lava .arena__backdrop { background-image: var(--art-lava-normal, url("/art/arena-lava-normal.png")); }
+.arena.biome-lava.is-raged .arena__backdrop { background-image: var(--art-lava-rage, url("/art/arena-lava-rage.png")); }
+.arena.biome-tech .arena__backdrop { background-image: var(--art-tech-normal, url("/art/arena-tech-normal.png")); }
+.arena.biome-tech.is-raged .arena__backdrop { background-image: var(--art-tech-rage, url("/art/arena-tech-rage.png")); }
 
 .arena.has-camera {
   --bg-alpha: 0.85;
@@ -189,7 +189,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   flex: 1;
   height: 28px;
   padding: 4px 10px 4px 26px;
-  background-image: url("/art/ui-ancient-tex.png");
+  background-image: var(--ui-ancient-tex, url("/art/ui-ancient-tex.png"));
   background-size: 256px 256px;
   border: 2px solid #c99d4b;
   border-radius: 6px;
@@ -231,7 +231,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 .theme-futuristic .hp-bar__badge::before { background: #14161b; }
 .theme-futuristic .hp-bar__frame {
-  background-image: url("/art/ui-futuristic-tex.png");
+  background-image: var(--ui-futuristic-tex, url("/art/ui-futuristic-tex.png"));
   border-color: #9ba5b4;
   border-radius: 4px;
   clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
@@ -310,7 +310,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   width: 100%;
   height: 16px;
   padding: 2px;
-  background-image: url("/art/ui-ancient-tex.png");
+  background-image: var(--ui-ancient-tex, url("/art/ui-ancient-tex.png"));
   background-size: 200px 200px;
   border: 1.5px solid #c99d4b;
   border-radius: 5px;
@@ -322,7 +322,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   box-shadow: 0 0 14px rgba(255, 80, 10, 0.45);
 }
 .theme-futuristic .boss-hud__track {
-  background-image: url("/art/ui-futuristic-tex.png");
+  background-image: var(--ui-futuristic-tex, url("/art/ui-futuristic-tex.png"));
   border-color: #ff2a38;
   box-shadow: 0 0 14px rgba(255, 32, 48, 0.45);
 }
@@ -454,7 +454,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   cursor: pointer;
   display: grid;
   place-items: center;
-  background-image: url("/art/ui-ancient-tex.png");
+  background-image: var(--ui-ancient-tex, url("/art/ui-ancient-tex.png"));
   background-size: 180px 180px;
   border: 2px solid #c99d4b;
   border-right: 0;
@@ -470,7 +470,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   box-shadow: 0 0 22px rgba(255, 80, 10, 0.4);
 }
 .theme-futuristic .weapon-tab {
-  background-image: url("/art/ui-futuristic-tex.png");
+  background-image: var(--ui-futuristic-tex, url("/art/ui-futuristic-tex.png"));
   border-color: #ff2a38;
   color: #ff4757;
   box-shadow: -4px 0 16px rgba(255, 36, 56, 0.55);
@@ -481,14 +481,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   flex-direction: column;
   gap: 10px;
   padding: 14px 12px;
-  background-image: url("/art/ui-ancient-tex.png");
+  background-image: var(--ui-ancient-tex, url("/art/ui-ancient-tex.png"));
   background-size: 256px 256px;
   border: 2px solid #c99d4b;
   border-radius: 12px;
   box-shadow: inset 0 0 0 2px rgba(42, 24, 10, 0.85), 0 12px 32px rgba(0, 0, 0, 0.82);
 }
 .theme-futuristic .weapon-panel {
-  background-image: url("/art/ui-futuristic-tex.png");
+  background-image: var(--ui-futuristic-tex, url("/art/ui-futuristic-tex.png"));
   border-color: #9ba5b4;
   border-radius: 8px;
   box-shadow: inset 0 0 18px rgba(255, 36, 56, 0.3), 0 0 26px rgba(255, 36, 56, 0.45);
@@ -594,7 +594,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   align-items: center;
   gap: 10px;
   padding: 0 18px;
-  background-image: linear-gradient(rgba(16, 11, 6, 0.72), rgba(10, 7, 4, 0.78)), url("/art/ui-ancient-tex.png");
+  background-image: linear-gradient(rgba(16, 11, 6, 0.72), rgba(10, 7, 4, 0.78)), var(--ui-ancient-tex, url("/art/ui-ancient-tex.png"));
   background-size: 256px 256px;
   border: 2px solid #c99d4b;
   border-radius: 10px;
@@ -607,7 +607,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   box-shadow: inset 0 0 14px rgba(255, 80, 10, 0.25), 0 8px 28px rgba(255, 65, 0, 0.35);
 }
 .theme-futuristic .chat {
-  background-image: linear-gradient(rgba(12, 13, 18, 0.78), rgba(8, 9, 14, 0.85)), url("/art/ui-futuristic-tex.png");
+  background-image: linear-gradient(rgba(12, 13, 18, 0.78), rgba(8, 9, 14, 0.85)), var(--ui-futuristic-tex, url("/art/ui-futuristic-tex.png"));
   border-color: #9ba5b4;
   border-radius: 6px;
   clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);

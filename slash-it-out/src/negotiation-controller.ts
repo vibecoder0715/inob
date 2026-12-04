@@ -1,6 +1,6 @@
-// Talking to the Local Legend: handles text/mic negotiation, secret phrases, instant rage trigger
-// words, AI event tags ([trust_up], [give_coins], [secret_solved], [tame_success], [provoke], [enrage]),
-// and priority-queued slice-roast reactions with strict latency fallback budgets.
+// Talking to the Local Legend: free personality-based negotiation (+20 coins ONLY when genuinely happy,
+// neutral/copycat conversation earns 0 coins, anger triggers combat), instant combat/movement context
+// feeding, local combat roasts, and threshold-gated Gemini/LLM combat reactions (30 hits / 20 moves).
 import type { ObjectHandle, Runtime } from "@inob/runtime";
 import { LAVARS_RIDDLES, LEGENDS, TRUST, type StageId } from "./legend-roster.ts";
 import { WEAPONS, type WeaponId } from "./bosses/schema.ts";
@@ -13,11 +13,15 @@ import { SpeechPriority, createSpeechQueue, type SpeechQueue } from "./speech-qu
 export type ChipKind = "calm" | "deal" | "taunt";
 export interface OfflineMatch { event: NegotiationEvent | null; line: string }
 
+export const COMBAT_AI_HITS_THRESHOLD = 30;
+export const COMBAT_AI_MOVES_THRESHOLD = 20;
+
 const norm = (t: string) => ` ${t.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim()} `;
-const WORDS: Record<ChipKind, string[]> = {
-  calm: ["please", "sorry", "apologize", "apologise", "friend", "friends", "beautiful", "pretty", "lovely", "kind", "peace", "peaceful", "calm",
-    "respect", "compliment", "gorgeous", "wise", "thank", "thanks", "hello", "hi", "gentle", "no harm", "lower my sword", "mean no harm", "shiny scales", "cute"],
-  deal: ["deal", "coin", "coins", "offer", "trade", "tribute", "bargain", "pay", "gold", "negotiate", "treasure", "share", "access", "agreement"],
+const WORDS: Record<ChipKind | "happy", string[]> = {
+  calm: ["please", "sorry", "apologize", "apologise", "friend", "friends", "peace", "peaceful", "calm",
+    "respect", "thank", "thanks", "hello", "hi", "gentle", "no harm", "lower my sword", "mean no harm"],
+  happy: ["beautiful", "pretty", "lovely", "gorgeous", "wise", "admire", "magnificent", "noble", "clever", "shiny scales", "brilliant", "tea", "honor"],
+  deal: ["deal", "offer", "trade", "tribute", "bargain", "negotiate", "agreement", "ally", "truce"],
   taunt: ["stupid", "ugly", "die", "kill", "fight me", "weak", "loser", "hate", "idiot", "dumb", "slow", "destroy", "smash", "scrap", "coward"],
 };
 const count = (t: string, words: string[]) => words.filter((w) => t.includes(` ${w} `)).length;
@@ -28,10 +32,16 @@ export function matchOfflineNegotiation(stage: StageId, form: 1 | 2, text: strin
   const lines = spec.lines;
   if (rageWordMatched(stage, text)) return { event: "enrage", line: lines.enraged };
   if (secretMatched(stage, text)) return { event: "secret_solved", line: lines.secret };
-  const taunt = count(t, WORDS.taunt), calm = count(t, WORDS.calm), deal = count(t, WORDS.deal);
-  if (taunt && taunt >= calm) return { event: "provoke", line: form === 2 ? lines.taunt[0]! : lines.provoked };
-  if (deal && deal >= calm) return { event: "give_coins", line: lines.deal[turn % lines.deal.length]! };
-  if (calm) return { event: "trust_up", line: lines.calm[turn % lines.calm.length]! };
+  const taunt = count(t, WORDS.taunt);
+  const calm = count(t, WORDS.calm);
+  const happy = count(t, WORDS.happy);
+  const deal = count(t, WORDS.deal);
+  if (taunt && taunt >= calm + happy) return { event: "provoke", line: form === 2 ? lines.taunt[0]! : lines.provoked };
+  // Neutral begging or plain small talk earns 0 coins; genuine charm or generous truce makes the legend happy (+20).
+  if (happy >= 2 || (happy >= 1 && deal >= 1) || (deal >= 1 && calm >= 1)) {
+    return { event: "give_coins", line: lines.deal[turn % lines.deal.length]! };
+  }
+  if (calm || happy) return { event: "trust_up", line: lines.calm[turn % lines.calm.length]! };
   return { event: null, line: lines.unknown };
 }
 
@@ -41,6 +51,13 @@ export const chipLine = (stage: StageId, kind: ChipKind, form: 1 | 2, turn = 0):
   if (kind === "deal") return { event: "give_coins", line: l.deal[turn % l.deal.length]! };
   return { event: "trust_up", line: l.calm[turn % l.calm.length]! };
 };
+
+export interface CombatNoteInput {
+  kind: "slash" | "hit" | "dodge" | "duck" | "deflect" | "weak_point" | "weapon";
+  detail: string;
+  weapon?: WeaponId;
+  damage?: number;
+}
 
 export interface NegotiationDeps {
   rt: Pick<Runtime, "on" | "features">;
@@ -56,24 +73,44 @@ export interface NegotiationController {
   talk(text: string): Promise<void>;
   chip(kind: ChipKind): void;
   answerRiddle(choice: string): void;
+  noteCombat(ev: CombatNoteInput): void;
   reactToSlice(weapon: WeaponId, damage: number, isWeakPoint: boolean): Promise<void>;
+  resetStage(): void;
   riddle(): { question: string; choices: string[] } | null;
   dispose(): void;
 }
 
-const SLICE_ROAST_COOLDOWN_MS = 4500;
+const SLICE_ROAST_COOLDOWN_MS = 5500;
 const TALK_AI_TIMEOUT_MS = 6500;
-const ROAST_AI_TIMEOUT_MS = 1800;
+const COMBAT_AI_TIMEOUT_MS = 3500;
 
 export function createNegotiationController(d: NegotiationDeps): NegotiationController {
   let turn = 0;
   let lastRoastAt = 0;
   let roastIdx = 0;
+  let combatHitsSinceAi = 0;
+  let combatMovesSinceAi = 0;
+  let totalCombatHits = 0;
+  let totalCombatMoves = 0;
+  let lastWeapon: WeaponId = "silver";
+  const recentTalks = new Set<string>();
+  const seenTagsPerRequest = new Map<string, Set<string>>();
   const queue = d.speechQueue ?? createSpeechQueue();
 
   const offTag = d.rt.on("ai_tag", (m) => {
     if (m.kind !== "event" || m.objectId !== d.active()?.id) return;
     if ((NEGOTIATION_EVENTS as readonly string[]).includes(m.value)) {
+      let seen = seenTagsPerRequest.get(m.requestId);
+      if (!seen) {
+        if (seenTagsPerRequest.size > 32) {
+          const oldest = seenTagsPerRequest.keys().next().value;
+          if (oldest) seenTagsPerRequest.delete(oldest);
+        }
+        seen = new Set<string>();
+        seenTagsPerRequest.set(m.requestId, seen);
+      }
+      if (seen.has(m.value)) return;
+      seen.add(m.value);
       d.dispatch({ type: "NEGOTIATE", event: m.value as NegotiationEvent, source: "ai" }, "ai");
     }
   });
@@ -83,20 +120,50 @@ export function createNegotiationController(d: NegotiationDeps): NegotiationCont
     if (m.event) d.dispatch({ type: "NEGOTIATE", event: m.event, source: "offline" }, "offline");
   };
 
-  const contextFor = (s: GameState): string[] => {
+  const combatSummary = () =>
+    `Recent combat since last reply: ${combatHitsSinceAi} slashes/hits (${totalCombatHits} total), ${combatMovesSinceAi} dodges/ducks (${totalCombatMoves} total), active sword: ${WEAPONS[lastWeapon].name}.`;
+
+  const contextFor = (s: GameState, userText: string): string[] => {
     const l = currentLegend(s);
     const spec = LEGENDS[l.stage];
+    const clean = norm(userText).trim();
+    const repeated = clean.length > 0 && recentTalks.has(clean);
     const lines = [
       `${spec.actTitle} (${spec.actSubtitle}). Form ${l.form}, Phase ${l.phase}/3, enraged=${l.enraged}, status=${l.status}, HP=${l.hp}/${l.maxHp}.`,
-      `Trust in player: ${l.trust}/100. Coins already given: ${l.totalCoinsAwarded}/200. Player coins: ${s.coins}, player HP: ${s.playerHp}.`,
-      `Pacifist path: ${spec.task.hint} Secret phrase keywords: ${spec.secrets.keywords.join(", ")}. Award [event:secret_solved] and [event:give_coins] if they speak the secret peacefully.`,
-      `Rage trigger words: ${spec.rageWords.join(", ")}. If the player uses any rage trigger word or mocks you harshly, emit [event:enrage] and roast them fiercely.`,
+      `Trust in player: ${l.trust}/100. Coins awarded here: ${l.totalCoinsAwarded}/200. Player coins: ${s.coins}/${500}, player HP: ${s.playerHp}.`,
+      combatSummary(),
+      `Freedom rule: respond naturally in character. ONLY emit [event:give_coins] (+20 coins) if you feel genuinely happy, delighted, or impressed. Do NOT emit [event:give_coins] for neutral talk, generic greetings, coin begging, or imitating/repeating words.${repeated ? " Note: the player just repeated/imitated an earlier phrase — do NOT reward coins." : ""}`,
+      `If you feel angry, mocked, or provoked (keywords or attitude), emit [action:Taunt] with [event:provoke] or [event:enrage] to turn hostile and attack!`,
+      `Pacifist secret clues: ${spec.secrets.keywords.join(", ")}.`,
     ];
     if (spec.task.kind === "riddle") {
-      lines.push(`Your volcanic riddle: ${LAVARS_RIDDLES[l.riddle % LAVARS_RIDDLES.length]!.question} Only use [event:tame_success] if they solve it.`);
+      lines.push(`Your volcanic riddle: ${LAVARS_RIDDLES[l.riddle % LAVARS_RIDDLES.length]!.question} Only emit [event:tame_success] if they answer correctly.`);
     }
     if (l.trust < TRUST.AI_TAME) lines.push("Trust is not high enough for [event:tame_success] yet.");
     return lines;
+  };
+
+  const triggerCombatAi = async (obj: ObjectHandle, s: GameState, prompt: string): Promise<void> => {
+    if (!d.rt.features.ai || !obj.hasAI) return;
+    let handled = false;
+    const status = await queue.enqueue({
+      priority: SpeechPriority.ROAST,
+      timeoutMs: COMBAT_AI_TIMEOUT_MS,
+      onCancel: () => obj.cancelAI(),
+      run: async (signal) => {
+        const res = await obj.askAI(prompt, {
+          extraContext: [combatSummary(), `HP=${currentLegend(s).hp}/${currentLegend(s).maxHp}, status=${currentLegend(s).status}.`],
+          saveToHistory: true,
+          events: ["provoke", "enrage"],
+        });
+        if (!signal.aborted && res.ok) handled = true;
+      },
+    });
+    if (!handled && status !== "dropped" && status !== "superseded") {
+      const l = currentLegend(s);
+      const spec = LEGENDS[l.stage];
+      d.speak(spec.lines.roasts[roastIdx++ % spec.lines.roasts.length] ?? spec.lines.hit[0]!, "Offline");
+    }
   };
 
   const api: NegotiationController = {
@@ -107,7 +174,6 @@ export function createNegotiationController(d: NegotiationDeps): NegotiationCont
       if (l.status === "slain") return;
       const spec = LEGENDS[l.stage];
 
-      // Deterministic enforcement for riddle, secret words, and rage words (works with AI on or off)
       if (spec.task.kind === "riddle" && l.status !== "tamed" && l.trust >= TRUST.TASK && riddleCorrect(l.riddle, text)) {
         d.dispatch({ type: "ANSWER_RIDDLE", text }, "ui");
         return;
@@ -123,9 +189,21 @@ export function createNegotiationController(d: NegotiationDeps): NegotiationCont
       const lNow = sNow.legends[l.stage];
       if (lNow.status === "tamed") { d.speak(spec.lines.tamed, "Offline"); return; }
 
+      const clean = norm(text).trim();
+      const repeated = clean.length > 0 && recentTalks.has(clean);
+      const ctxLines = contextFor(sNow, text);
+      if (clean) {
+        recentTalks.add(clean);
+        if (recentTalks.size > 16) {
+          const first = recentTalks.values().next().value;
+          if (first) recentTalks.delete(first);
+        }
+      }
+
       const fallbackSpeak = () => {
         if (triggeredRage) { d.speak(spec.lines.enraged, "Offline"); return; }
         if (matchedSecret) { d.speak(spec.lines.secret, "Offline"); return; }
+        if (repeated) { d.speak(spec.lines.unknown, "Offline"); return; }
         offline(matchOfflineNegotiation(lNow.stage, lNow.form, text, turn++));
       };
 
@@ -138,7 +216,7 @@ export function createNegotiationController(d: NegotiationDeps): NegotiationCont
           run: async (signal) => {
             d.setBusy?.(`${obj.name} is thinking...`);
             try {
-              const res = await obj.askAI(text, { extraContext: contextFor(d.state()), events: [...NEGOTIATION_EVENTS] });
+              const res = await obj.askAI(text, { extraContext: ctxLines, events: [...NEGOTIATION_EVENTS] });
               if (!signal.aborted && (res.ok || res.code === "aborted")) aiHandled = true;
             } finally {
               d.setBusy?.(null);
@@ -150,37 +228,72 @@ export function createNegotiationController(d: NegotiationDeps): NegotiationCont
       fallbackSpeak();
     },
 
+    noteCombat(ev) {
+      const s = d.state();
+      if (s.screen !== "playing") return;
+      const l = currentLegend(s);
+      if (l.status === "slain" || l.status === "tamed") return;
+      if (ev.weapon) lastWeapon = ev.weapon;
+      const obj = d.active();
+      if (ev.kind === "slash" || ev.kind === "hit" || ev.kind === "deflect" || ev.kind === "weak_point") {
+        combatHitsSinceAi++;
+        totalCombatHits++;
+      } else if (ev.kind === "dodge" || ev.kind === "duck") {
+        combatMovesSinceAi++;
+        totalCombatMoves++;
+      }
+      obj?.addContext(`Combat action: ${ev.detail} (hits_window=${combatHitsSinceAi}/${COMBAT_AI_HITS_THRESHOLD}, dodges_window=${combatMovesSinceAi}/${COMBAT_AI_MOVES_THRESHOLD})`);
+
+      if (!obj || obj.isThinking || obj.isSpeaking) return;
+      const hitMilestone = combatHitsSinceAi >= COMBAT_AI_HITS_THRESHOLD;
+      const moveMilestone = combatMovesSinceAi >= COMBAT_AI_MOVES_THRESHOLD;
+      if (hitMilestone || moveMilestone) {
+        const hits = combatHitsSinceAi;
+        const moves = combatMovesSinceAi;
+        combatHitsSinceAi = 0;
+        combatMovesSinceAi = 0;
+        lastRoastAt = Date.now();
+        const prompt = hitMilestone
+          ? `The player just unleashed ${hits} aggressive sword strikes against you (${ev.detail}). React dramatically in 1 short sentence based on your personality.`
+          : `The player has dodged/ducked ${moves} times smoothly (${ev.detail}). Comment or taunt them in 1 short sentence based on your personality.`;
+        void triggerCombatAi(obj, s, prompt);
+      }
+    },
+
     async reactToSlice(weapon, damage, isWeakPoint) {
       const s = d.state();
       if (s.screen !== "playing") return;
       const l = currentLegend(s);
       if (l.status === "slain" || l.status === "tamed") return;
+      const wName = WEAPONS[weapon].name;
+      api.noteCombat({
+        kind: isWeakPoint ? "weak_point" : "hit",
+        weapon,
+        damage,
+        detail: isWeakPoint ? `shattered weak point with ${wName} (-${damage} HP)` : `sliced with ${wName} (-${damage} HP)`,
+      });
+
       const nowMs = Date.now();
       if (!isWeakPoint && nowMs - lastRoastAt < SLICE_ROAST_COOLDOWN_MS) return;
       const obj = d.active();
       if (obj?.isSpeaking || obj?.isThinking) return;
       lastRoastAt = nowMs;
       const spec = LEGENDS[l.stage];
-      const roastLine = () => spec.lines.roasts[roastIdx++ % spec.lines.roasts.length] ?? spec.lines.hit[0]!;
+      const roastLine = spec.lines.roasts[roastIdx++ % spec.lines.roasts.length] ?? spec.lines.hit[0]!;
+      d.speak(roastLine, "Offline");
+    },
 
-      if (obj && d.rt.features.ai && obj.hasAI) {
-        let aiHandled = false;
-        const status = await queue.enqueue({
-          priority: SpeechPriority.ROAST,
-          timeoutMs: ROAST_AI_TIMEOUT_MS,
-          onCancel: () => obj.cancelAI(),
-          run: async (signal) => {
-            const wName = WEAPONS[weapon].name;
-            const prompt = isWeakPoint
-              ? `The player just shattered your weak point with ${wName} for ${damage} damage! React dramatically in 1 short sentence (max 18 words) and mock their fighting style.`
-              : `The player sliced you with ${wName} for ${damage} damage (HP ${l.hp}/${l.maxHp}, Phase ${l.phase}). Roast or taunt the player sharply in 1 short sentence (max 18 words).`;
-            const res = await obj.askAI(prompt, { saveToHistory: false, events: [] });
-            if (!signal.aborted && res.ok) aiHandled = true;
-          },
-        });
-        if (aiHandled || status === "dropped" || status === "superseded") return;
-      }
-      d.speak(roastLine(), "Offline");
+    resetStage() {
+      turn = 0;
+      lastRoastAt = 0;
+      combatHitsSinceAi = 0;
+      combatMovesSinceAi = 0;
+      totalCombatHits = 0;
+      totalCombatMoves = 0;
+      lastWeapon = "silver";
+      recentTalks.clear();
+      seenTagsPerRequest.clear();
+      queue.cancelAll();
     },
 
     chip(kind) {

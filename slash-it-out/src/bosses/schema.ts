@@ -1,5 +1,8 @@
 // Data-driven boss fight & weapon schema (pure types + weapon constants, zero DOM/Three/Phaser imports).
 
+const BASE_URL = (typeof import.meta !== "undefined" && (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) || "/";
+export const appUrl = (rel: string): string => `${BASE_URL.replace(/\/?$/, "/")}${rel.replace(/^\/+/, "")}`;
+
 export type WeaponId = "silver" | "fire" | "bomb";
 export const WEAPON_IDS: readonly WeaponId[] = ["silver", "fire", "bomb"];
 export const WEAPON_SWITCH_COOLDOWN_MS = 60_000;
@@ -23,7 +26,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponSpec>> = {
     dotDps: 0,
     dotDurationMs: 0,
     secretCooldownMs: 0,
-    icon: "/art/weapon-silver.png",
+    icon: appUrl("art/weapon-silver.png"),
     accent: "#b8ecff",
   },
   fire: {
@@ -33,7 +36,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponSpec>> = {
     dotDps: 5,
     dotDurationMs: 5000,
     secretCooldownMs: 0,
-    icon: "/art/weapon-fire.png",
+    icon: appUrl("art/weapon-fire.png"),
     accent: "#ff7e26",
   },
   bomb: {
@@ -43,7 +46,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponSpec>> = {
     dotDps: 0,
     dotDurationMs: 0,
     secretCooldownMs: 3000,
-    icon: "/art/weapon-bomb.png",
+    icon: appUrl("art/weapon-bomb.png"),
     accent: "#ffd23f",
   },
 };
