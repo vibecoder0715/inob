@@ -11,6 +11,8 @@ Turn any 2D or 3D model into an interactive AI character with its own brain, voi
 It supports multiple distinct objects in the same scene and gives maximum flexibility for customization, with plug-and-play tools to help.
 
 > **For AI coding agents reading this:** Please navigate to [AI.md](AI.md) to develop and customize the project based on the user's prompt.
+>
+> We also supports Kiro Crew Integration for AI builders to customize their apps! https://github.com/vibecoder0715/inob-kiro-crew
 
 ---
 
